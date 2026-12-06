@@ -1,5 +1,6 @@
 import importlib
 import sys
+import threading
 
 import pytest
 
@@ -48,13 +49,18 @@ async def test_run_in_threadpool_fallback_executes_sync_handler(monkeypatch):
     def build_env(request):
         return ("s", "a", "r", {"ctx": True})
 
-    # Sync handler to ensure the decorator goes into the run_in_threadpool branch
+    # Even without Starlette installed, sync endpoints must not block the loop.
+    loop_thread = threading.get_ident()
+    observed = []
+
     def handler(request):
+        observed.append(threading.get_ident())
         return "OK"
 
     wrapped = mod.require_access(Guard(), build_env, add_headers=False)(handler)
-    result = await wrapped(object())  # returns whatever the sync handler returns
+    result = await wrapped(object())
     assert result == "OK"
+    assert len(observed) == 1 and observed[0] != loop_thread
 
 
 def test_coerce_raises_when_jsonresponse_unavailable(monkeypatch):

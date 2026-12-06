@@ -20,10 +20,10 @@ How it works:
     1. FastAPI builds its OpenAPI schema from the route definitions below.
     2. On startup, the schema is passed to AIPolicy.from_schema() with a short
        context string describing the app's intent.
-    3. The LLM returns a valid rbacx policy dict (linted, ready to use).
-    4. A Guard is created from the generated policy and wired into the routes
+    3. An independent set of SecurityCase assertions must pass before activation.
+    4. The existing Guard is updated atomically; dependencies already bound to it
        via the require_access() dependency.
-    5. If generation fails, the app falls back to a safe default policy.
+    5. If generation or security checks fail, the fallback policy remains active.
 
 Test:
     curl http://127.0.0.1:8010/ping
@@ -83,7 +83,8 @@ _FALLBACK_POLICY: dict[str, Any] = {
 # Guard — populated on startup
 # ---------------------------------------------------------------------------
 
-# Start with fallback; replaced on startup if AI generation succeeds.
+# Start with fallback; update THIS SAME object if generation succeeds.
+# FastAPI dependency callables capture the Guard during route registration.
 _guard = Guard(_FALLBACK_POLICY)
 _generated_policy: dict[str, Any] | None = None
 
@@ -107,6 +108,36 @@ async def _generate_policy(openapi_schema: dict[str, Any]) -> dict[str, Any] | N
     model = os.environ.get("RBACX_AI_MODEL", "gpt-5.4-mini")
     base_url = os.environ.get("RBACX_AI_BASE_URL") or None
 
+    from rbacx.ai import SecurityCase
+
+    # Trusted acceptance cases, deliberately defined independently of the LLM.
+    # A finite set cannot prove a policy universally safe, but prevents the
+    # most damaging permission regressions in this example.
+    expected_access = [
+        ("viewer", "read", "document", True),
+        ("viewer", "write", "document", False),
+        ("viewer", "read", "report", False),
+        ("editor", "read", "document", True),
+        ("editor", "write", "document", True),
+        ("editor", "read", "report", False),
+        ("admin", "read", "document", True),
+        ("admin", "write", "document", True),
+        ("admin", "read", "report", True),
+        ("outsider", "read", "document", False),
+        ("outsider", "write", "document", False),
+        ("outsider", "read", "report", False),
+    ]
+    security_cases = [
+        SecurityCase(
+            name=f"{role}-{action}-{resource}",
+            subject={"id": "test-user", "roles": [role]},
+            action=action,
+            resource={"type": resource},
+            allowed=allowed,
+        )
+        for role, action, resource, allowed in expected_access
+    ]
+
     ai = AIPolicy(api_key=api_key, model=model, base_url=base_url)
 
     context = (
@@ -119,14 +150,15 @@ async def _generate_policy(openapi_schema: dict[str, Any]) -> dict[str, Any] | N
 
     logger.info("Generating rbacx policy via AI (model=%s)…", model)
     try:
-        result = await ai.from_schema(openapi_schema, context=context)
+        result = await ai.from_schema(
+            openapi_schema, context=context, security_cases=security_cases
+        )
     except Exception as exc:
         # LLM returned invalid JSON, network error, rate limit, etc.
         # Log and fall back to the built-in policy — never crash on startup.
         logger.warning(
-            "AI policy generation failed (%s: %s) — using fallback policy.",
+            "AI policy generation failed (%s) — keeping fallback policy.",
             type(exc).__name__,
-            exc,
         )
         return None
 
@@ -146,7 +178,7 @@ async def _generate_policy(openapi_schema: dict[str, Any]) -> dict[str, Any] | N
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """On startup: extract OpenAPI schema → generate policy → wire Guard."""
-    global _guard, _generated_policy
+    global _generated_policy
 
     # FastAPI builds OpenAPI lazily; force it now so we can pass it to the AI.
     schema = get_openapi(
@@ -159,9 +191,13 @@ async def lifespan(app: FastAPI):
     policy = await _generate_policy(schema)
 
     if policy is not None:
-        _generated_policy = policy
-        _guard = Guard(policy)
-        logger.info("Guard updated with AI-generated policy.")
+        try:
+            _guard.set_policy(policy)
+        except (ValueError, TypeError):
+            logger.warning("Generated policy rejected by Guard — keeping fallback policy.")
+        else:
+            _generated_policy = policy
+            logger.info("Guard updated with approved AI-generated policy.")
     else:
         logger.info("Guard using fallback policy.")
 
@@ -194,16 +230,17 @@ def make_env(action: str, resource_type: str):
 
     The returned callable reads two headers from the request:
         - ``X-User``  — subject id (default: ``"anonymous"``).
-        - ``X-Role``  — single role assigned to the subject (default: ``"viewer"``).
+        - ``X-Role``  — single demo role (missing header means no role).
 
     In production replace header parsing with real authentication logic.
     """
 
     def _build(request: Request):
         user = request.headers.get("X-User", "anonymous")
-        role = request.headers.get("X-Role", "viewer")
+        # Demo only: X-Role is controlled by the caller, NOT authentication.
+        role = request.headers.get("X-Role")
         return (
-            Subject(id=user, roles=[role]),
+            Subject(id=user, roles=[role] if role else []),
             Action(action),
             Resource(type=resource_type),
             Context(),
@@ -233,12 +270,13 @@ async def ping():
     return {"pong": True}
 
 
-@app.get("/policy", tags=["Debug"])
+@app.get("/policy", tags=["Debug"], include_in_schema=False)
 async def current_policy():
-    """Return the active rbacx policy (generated or fallback).
+    """Debug only: explicitly opt in to exposing policy content."""
+    if os.environ.get("RBACX_DEMO_SHOW_POLICY") != "1":
+        from fastapi import HTTPException
 
-    Useful for debugging — remove in production.
-    """
+        raise HTTPException(status_code=404, detail="Not Found")
     return {
         "source": "ai-generated" if _generated_policy is not None else "fallback",
         "policy": _guard.policy,

@@ -1,6 +1,8 @@
 # OpenFGA + RBACX Demo
 
-This folder contains a minimal demo to verify the `OpenFGAChecker` inside your RBACX build.
+This folder contains a **local-only** demo to verify `OpenFGAChecker`.
+All exposed service ports bind to `127.0.0.1`; there is no authentication in this demo.
+The server and CLI images are pinned for reproducible local testing.
 
 ## Prerequisites
 

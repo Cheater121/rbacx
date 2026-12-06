@@ -245,3 +245,36 @@ def test_sync_batch_http_error_logs_and_returns_falses(caplog):
         out = cli.batch_check([("u1", "r", "o1"), ("u2", "r", "o2"), ("u3", "r", "o3")])
         assert out == [False, False, False]
         assert any("OpenFGA batch-check HTTP error" in r.message for r in caplog.records)
+
+
+def test_sync_batch_real_openfga_result_map(monkeypatch):
+    """The OpenFGA server responds with a `result` map, not `results`."""
+    import uuid as _uuid
+
+    it = iter(["c1", "c2"])
+    monkeypatch.setattr(_uuid, "uuid4", lambda: next(it))
+    # Deliberately reverse response order; absent entries must deny.
+    payload = {"result": {"c2": {"allowed": False}, "c1": {"allowed": True}}}
+    with stub_httpx(make_httpx(payload=payload)) as ofga:
+        cfg = ofga.OpenFGAConfig(api_url="http://api", store_id="s")
+        cli = ofga.OpenFGAChecker(cfg, client=ofga.httpx.Client())
+        assert cli.batch_check([("u1", "viewer", "doc:1"), ("u2", "viewer", "doc:1")]) == [
+            True,
+            False,
+        ]
+
+
+@pytest.mark.asyncio
+async def test_async_batch_real_openfga_result_map_missing_denied(monkeypatch):
+    """Match response IDs, default-deny missing entries, even in async mode."""
+    import uuid as _uuid
+
+    it = iter(["c1", "c2", "c3"])
+    monkeypatch.setattr(_uuid, "uuid4", lambda: next(it))
+    payload = {"result": {"c2": {"allowed": False}, "c1": {"allowed": True}}}
+    with stub_httpx(make_httpx(async_payload=payload)) as ofga:
+        cfg = ofga.OpenFGAConfig(api_url="http://api", store_id="s")
+        cli = ofga.OpenFGAChecker(cfg, async_client=ofga.httpx.AsyncClient())
+        assert await cli.batch_check(
+            [("u1", "viewer", "doc:1"), ("u2", "viewer", "doc:1"), ("u3", "viewer", "doc:1")]
+        ) == [True, False, False]

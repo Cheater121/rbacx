@@ -14,6 +14,17 @@ class ObligationCheckResult:
     reason: str | None = None
 
 
+def _nonnegative_integer(value: Any) -> int | None:
+    """Accept non-negative integer values (and legacy decimal strings), not bool/float."""
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        return None
+    try:
+        number = int(value)
+    except ValueError:
+        return None
+    return number if number >= 0 else None
+
+
 class BasicObligationChecker(ObligationChecker):
     """Validate common obligations carried by a decision.
 
@@ -83,8 +94,8 @@ class BasicObligationChecker(ObligationChecker):
             # Optional condition: if present, evaluate it against the full env
             # that was attached by the engine under the "__env__" key.
             # If the condition is False, skip this obligation entirely (no-op).
-            # On evaluation errors (type mismatch, depth exceeded) we fail-safe
-            # by skipping — an obligation with a broken condition is not enforced.
+            # An invalid condition must not silently disable an authorization
+            # requirement. A failed evaluation denies the permit.
             condition = (ob or {}).get("condition")
             if condition is not None:
                 _env = decision.get("__env__") or {}
@@ -92,7 +103,7 @@ class BasicObligationChecker(ObligationChecker):
                     if not eval_condition(condition, _env):
                         continue
                 except (ConditionTypeError, ConditionDepthError):
-                    continue
+                    return False, None
 
             typ = (ob or {}).get("type")
             attrs = (ob or {}).get("attrs") or {}
@@ -104,12 +115,9 @@ class BasicObligationChecker(ObligationChecker):
 
             # --- Step-up auth (numeric level) ---
             elif typ == "require_level":
-                try:
-                    min_level = int(attrs.get("min", 0))
-                except Exception:
-                    min_level = 0
-                cur_level = int(ctx.get("auth_level", 0) or 0)
-                if cur_level < min_level:
+                min_level = _nonnegative_integer(attrs.get("min"))
+                cur_level = _nonnegative_integer(ctx.get("auth_level"))
+                if min_level is None or cur_level is None or cur_level < min_level:
                     return False, "step_up"
 
             # --- Explicit HTTP auth challenge (PEP decides headers via WWW-Authenticate) ---
@@ -142,12 +150,9 @@ class BasicObligationChecker(ObligationChecker):
 
             # --- Reauthentication freshness ---
             elif typ == "require_reauth":
-                try:
-                    max_age = int(attrs.get("max_age", 0))
-                except Exception:
-                    max_age = 0
-                reauth_age = int(ctx.get("reauth_age_seconds", 0) or 0)
-                if reauth_age > max_age:
+                max_age = _nonnegative_integer(attrs.get("max_age"))
+                reauth_age = _nonnegative_integer(ctx.get("reauth_age_seconds"))
+                if max_age is None or reauth_age is None or reauth_age > max_age:
                     return False, "reauth"
 
             # --- Age verification ---

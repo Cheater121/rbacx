@@ -32,8 +32,17 @@ if os.getenv("RBACX_LOG_JSON") == "1":
 logging.config.dictConfig(LOGGING)
 
 policy_path = Path(__file__).with_name("policy.json")
-guard = Guard(json.load(open(policy_path, "r", encoding="utf-8")))
+guard = Guard(json.loads(policy_path.read_text(encoding="utf-8")))
 reloader = HotReloader(guard, FilePolicySource(str(policy_path)), poll_interval=0.5)
+
+
+def start_policy_reloader() -> None:
+    """Litestar lifecycle hooks must not expose HotReloader's optional arguments."""
+    reloader.start()
+
+
+def stop_policy_reloader() -> None:
+    reloader.stop()
 
 
 def current_subject() -> Subject:
@@ -60,18 +69,21 @@ async def get_doc(doc_id: int, rbacx_guard: Guard) -> dict:
     }
 
 
-app = Litestar(
-    route_handlers=[get_doc],
-    middleware=[
-        TraceIdMiddleware,
-        AccessLogMiddleware,
-        DefineMiddleware(RbacxMiddleware, guard=guard),
-    ],
-)
-
-# Run: uvicorn examples.litestar_demo.app:app --reload --log-config examples/logging/uvicorn_logging_json.yml
-
-
 @get("/health")
 async def health() -> dict:
     return {"ok": True}
+
+
+app = Litestar(
+    route_handlers=[get_doc, health],
+    middleware=[
+        TraceIdMiddleware,
+        AccessLogMiddleware,
+        # The handler checks access itself; middleware only injects the Guard.
+        DefineMiddleware(RbacxMiddleware, guard=guard, mode="inject"),
+    ],
+    on_startup=[start_policy_reloader],
+    on_shutdown=[stop_policy_reloader],
+)
+
+# Run: uvicorn examples.litestar_demo.app:app --reload --log-config examples/logging/uvicorn_logging_json.yml

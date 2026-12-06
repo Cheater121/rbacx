@@ -1,3 +1,5 @@
+import os
+
 from rbacx import Action, Context, Guard, Resource, Subject
 from rbacx.rebac.spicedb import SpiceDBChecker, SpiceDBConfig
 
@@ -15,7 +17,11 @@ policy = {
 }
 
 checker = SpiceDBChecker(
-    SpiceDBConfig(endpoint="localhost:50051", token="rbacx-dev-secret", insecure=True)
+    SpiceDBConfig(
+        endpoint="localhost:50051",
+        token=os.getenv("SPICEDB_PRESHARED_KEY", "rbacx-dev-secret"),
+        insecure=True,  # Local demo only. Use TLS and proper secrets in production.
+    )
 )
 guard = Guard(policy=policy, relationship_checker=checker)
 

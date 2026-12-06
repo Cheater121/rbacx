@@ -240,6 +240,19 @@ def test_clear_removes_all_prefixed_keys():
     assert stub._data.get("other:c") is not None
 
 
+def test_clear_preserves_disjoint_sibling_namespaces():
+    """Two independent cache prefixes must not overlap under SCAN."""
+    stub = _StubRedis()
+    main = RedisCache(stub, prefix="tenant:main:")
+    other = RedisCache(stub, prefix="tenant:other:")
+    main.set("doc", {"allow": True})
+    other.set("doc", {"allow": False})
+
+    main.clear()
+    assert main.get("doc") is None
+    assert other.get("doc") == {"allow": False}
+
+
 def test_clear_empty_store_is_noop():
     stub = _StubRedis()
     c = _cache(stub)

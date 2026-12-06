@@ -1,5 +1,3 @@
-import pytest
-
 from rbacx.core.obligations import BasicObligationChecker
 
 
@@ -40,28 +38,20 @@ def test_obligation_with_invalid_on_value_is_ignored_and_baseline_is_returned():
     assert (ok_d, ch_d) == (False, None)
 
 
-def test_require_level_invalid_min_uses_zero_and_fails_when_auth_level_below_zero():
-    """
-    Covers numeric parse error for attrs['min'] -> except -> min_level = 0 (lines 91-92).
-    With auth_level = -1 (< 0), checker must fail with 'step_up'.
-    """
+def test_require_level_invalid_min_denies_even_for_elevated_auth_level():
+    """An invalid min must not silently become zero and authorize the request."""
     chk = BasicObligationChecker()
     dec = _modern("permit", [{"on": "permit", "type": "require_level", "attrs": {"min": "NaN"}}])
-
-    ok, challenge = chk.check(dec, {"auth_level": -1})
-    assert (ok, challenge) == (False, "step_up")
+    assert chk.check(dec, {"auth_level": 5}) == (False, "step_up")
 
 
-def test_require_reauth_invalid_max_age_uses_zero_and_fails_when_age_gt_zero():
-    """
-    Covers numeric parse error for attrs['max_age'] -> except -> max_age = 0 (lines 128-130).
-    With reauth_age_seconds = 1 (> 0), checker must fail with 'reauth'.
-    """
+def test_require_reauth_invalid_max_age_denies_even_when_fresh():
+    """An invalid max_age must not silently become zero and authorize the request."""
     chk = BasicObligationChecker()
-    dec = _modern("permit", [{"on": "permit", "type": "require_reauth", "attrs": {"max_age": "oops"}}])
-
-    ok, challenge = chk.check(dec, {"reauth_age_seconds": 1})
-    assert (ok, challenge) == (False, "reauth")
+    dec = _modern(
+        "permit", [{"on": "permit", "type": "require_reauth", "attrs": {"max_age": "oops"}}]
+    )
+    assert chk.check(dec, {"reauth_age_seconds": 0}) == (False, "reauth")
 
 
 def test_consent_without_key_truthy_falsy_and_missing():
@@ -81,4 +71,3 @@ def test_consent_without_key_truthy_falsy_and_missing():
 
     ok_missing, ch_missing = chk.check(dec, {})
     assert (ok_missing, ch_missing) == (False, "consent")
-

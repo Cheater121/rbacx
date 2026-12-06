@@ -1,5 +1,16 @@
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from starlette.types import (
+        Receive as StarletteReceive,
+    )
+    from starlette.types import (
+        Scope as StarletteScope,
+    )
+    from starlette.types import (
+        Send as StarletteSend,
+    )
 
 # Try the modern base first (Litestar >= 2.15), then fallback to the legacy one.
 if TYPE_CHECKING:
@@ -100,7 +111,14 @@ class RBACXMiddleware(_BaseMiddleware):
         from starlette.responses import JSONResponse  # type: ignore[import-not-found]
 
         res = JSONResponse({"detail": "Forbidden"}, status_code=403, headers=headers)
-        await res(scope, receive, send)
+        # Litestar's narrower ASGI TypedDict unions and Starlette's generic
+        # ASGI aliases describe the same runtime protocol. Cast only at this
+        # boundary; keep middleware signatures typed using Litestar's types.
+        await res(
+            cast("StarletteScope", scope),
+            cast("StarletteReceive", receive),
+            cast("StarletteSend", send),
+        )
 
     # New-style base (ASGIMiddleware) calls `handle()`
     async def handle(self, scope: Scope, receive: Receive, send: Send):  # type: ignore[override]

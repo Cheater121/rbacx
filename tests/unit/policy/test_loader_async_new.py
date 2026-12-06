@@ -94,7 +94,9 @@ async def test_async_source_basic_reload_flow():
       - After ETag change, policy reloads again.
     """
     g = Guard(policy={})
-    src = AsyncSource(etag="v1", policy={"rules": [{"id": "r1"}]})
+    src = AsyncSource(
+        etag="v1", policy={"rules": [{"id": "r1", "effect": "deny", "actions": ["*"]}]}
+    )
     r = HotReloader(g, src, initial_load=False)
 
     # On __init__, last_etag is None because etag() is async and not primed.
@@ -103,7 +105,7 @@ async def test_async_source_basic_reload_flow():
     # First check loads
     changed = await r.check_and_reload_async()
     assert changed is True
-    assert g.policy == {"rules": [{"id": "r1"}]}
+    assert g.policy == {"rules": [{"id": "r1", "effect": "deny", "actions": ["*"]}]}
     assert r.last_etag == "v1"
 
     # Same ETag -> no reload
@@ -111,10 +113,10 @@ async def test_async_source_basic_reload_flow():
     assert changed is False
 
     # Change ETag + policy -> reload
-    src.set(etag="v2", policy={"rules": [{"id": "r2"}]})
+    src.set(etag="v2", policy={"rules": [{"id": "r2", "effect": "deny", "actions": ["*"]}]})
     changed = await r.check_and_reload_async()
     assert changed is True
-    assert g.policy == {"rules": [{"id": "r2"}]}
+    assert g.policy == {"rules": [{"id": "r2", "effect": "deny", "actions": ["*"]}]}
     assert r.last_etag == "v2"
 
 
@@ -122,18 +124,20 @@ async def test_async_source_basic_reload_flow():
 @pytest.mark.skipif(not HAS_ASYNC, reason="new async reloader API is not available in this build")
 async def test_force_reload_bypasses_etag_check_async():
     g = Guard(policy={})
-    src = AsyncSource(etag="v1", policy={"rules": [{"id": "r1"}]})
+    src = AsyncSource(
+        etag="v1", policy={"rules": [{"id": "r1", "effect": "deny", "actions": ["*"]}]}
+    )
     r = HotReloader(g, src, initial_load=False)
 
     # Prime state by loading once
     await r.check_and_reload_async()
-    assert g.policy == {"rules": [{"id": "r1"}]}
+    assert g.policy == {"rules": [{"id": "r1", "effect": "deny", "actions": ["*"]}]}
 
     # Keep same ETag but change policy; force=True must apply it
-    src.set(policy={"rules": [{"id": "forced"}]})
+    src.set(policy={"rules": [{"id": "forced", "effect": "deny", "actions": ["*"]}]})
     changed = await r.check_and_reload_async(force=True)
     assert changed is True
-    assert g.policy == {"rules": [{"id": "forced"}]}
+    assert g.policy == {"rules": [{"id": "forced", "effect": "deny", "actions": ["*"]}]}
 
 
 @pytest.mark.asyncio
@@ -143,7 +147,11 @@ async def test_error_paths_set_suppression_and_backoff(monkeypatch):
     JSONDecodeError and FileNotFoundError should register error and set suppression window.
     """
     g = Guard(policy={})
-    src = AsyncSource(etag="v1", policy={"rules": [{"id": "r"}]}, fail_mode="json_error")
+    src = AsyncSource(
+        etag="v1",
+        policy={"rules": [{"id": "r", "effect": "deny", "actions": ["*"]}]},
+        fail_mode="json_error",
+    )
     r = HotReloader(g, src, initial_load=False, backoff_min=2.0, backoff_max=30.0, jitter_ratio=0.0)
 
     # Freeze time and jitter for deterministic assertions
@@ -181,13 +189,15 @@ async def test_sync_wrapper_inside_running_loop_works():
     (the reloader executes the async core in a helper thread).
     """
     g = Guard(policy={})
-    src = AsyncSource(etag="v1", policy={"rules": [{"id": "r"}]})
+    src = AsyncSource(
+        etag="v1", policy={"rules": [{"id": "r", "effect": "deny", "actions": ["*"]}]}
+    )
     r = HotReloader(g, src, initial_load=False)
 
     # Call sync wrapper within active loop
     changed = r.check_and_reload(force=False)
     assert changed is True
-    assert g.policy == {"rules": [{"id": "r"}]}
+    assert g.policy == {"rules": [{"id": "r", "effect": "deny", "actions": ["*"]}]}
 
 
 def test_sync_source_and_start_initial_load():
@@ -196,7 +206,7 @@ def test_sync_source_and_start_initial_load():
     performs a synchronous initial reload before the background thread starts.
     """
     g = Guard(policy={})
-    src = SyncSource(etag="v1", policy={"rules": [{"id": "r"}]})
+    src = SyncSource(etag="v1", policy={"rules": [{"id": "r", "effect": "deny", "actions": ["*"]}]})
     r = HotReloader(g, src, initial_load=False)
 
     # Since etag() is sync and initial_load=False, constructor primes last_etag,
@@ -207,7 +217,7 @@ def test_sync_source_and_start_initial_load():
     # start() with initial_load=True performs one synchronous load
     r.start(initial_load=True, force_initial=True)
     try:
-        assert g.policy == {"rules": [{"id": "r"}]}
+        assert g.policy == {"rules": [{"id": "r", "effect": "deny", "actions": ["*"]}]}
     finally:
         r.stop()
 
@@ -216,12 +226,14 @@ def test_sync_source_and_start_initial_load():
 @pytest.mark.skipif(not HAS_ASYNC, reason="new async reloader API is not available in this build")
 async def test_async_then_noop_same_etag():
     g = Guard(policy={})
-    src = AsyncSource(etag="e1", policy={"rules": [{"id": "x"}]})
+    src = AsyncSource(
+        etag="e1", policy={"rules": [{"id": "x", "effect": "deny", "actions": ["*"]}]}
+    )
     r = HotReloader(g, src, initial_load=False)
 
     # First load
     assert await r.check_and_reload_async() is True
-    assert g.policy == {"rules": [{"id": "x"}]}
+    assert g.policy == {"rules": [{"id": "x", "effect": "deny", "actions": ["*"]}]}
 
     # No changes -> NO-OP
     assert await r.check_and_reload_async() is False
@@ -245,14 +257,16 @@ def test_properties_threadsafe_read():
 async def test_force_reload_sync_wrapper_delegates():
     """Sync wrapper with force=True should delegate and apply policy even if ETag unchanged."""
     g = Guard(policy={})
-    src = AsyncSource(etag="a1", policy={"rules": [{"id": "a"}]})
+    src = AsyncSource(
+        etag="a1", policy={"rules": [{"id": "a", "effect": "deny", "actions": ["*"]}]}
+    )
     r = HotReloader(g, src)
 
     # Initial application
     assert r.check_and_reload(force=True) is True
-    assert g.policy == {"rules": [{"id": "a"}]}
+    assert g.policy == {"rules": [{"id": "a", "effect": "deny", "actions": ["*"]}]}
 
     # Change policy but keep same ETag; force=True again to apply
-    src.set(policy={"rules": [{"id": "b"}]})
+    src.set(policy={"rules": [{"id": "b", "effect": "deny", "actions": ["*"]}]})
     assert r.check_and_reload(force=True) is True
-    assert g.policy == {"rules": [{"id": "b"}]}
+    assert g.policy == {"rules": [{"id": "b", "effect": "deny", "actions": ["*"]}]}

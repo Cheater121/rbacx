@@ -1,13 +1,15 @@
 """Stateful multi-turn policy refinement session."""
 
 import time
+from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Sequence
 
 from rbacx.ai._client import LLMClient
 from rbacx.ai._generator import PolicyGenerator
 from rbacx.ai._prompt import PromptBuilder
 from rbacx.ai._result import PolicyResult
+from rbacx.ai._security_gate import SecurityCase, SemanticSecurityGate
 from rbacx.ai._validator import PolicyValidator
 from rbacx.ai.exceptions import PolicyGenerationError
 
@@ -62,13 +64,15 @@ class RefinementSession:
         validator: PolicyValidator,
         initial_policy: dict[str, Any],
         initial_messages: list[dict[str, str]],
+        security_cases: Sequence[SecurityCase] | None = None,
     ) -> None:
         self._client = client
         self._generator = generator
         self._validator = validator
-        self._current_policy: dict[str, Any] = initial_policy
-        self._messages: list[dict[str, str]] = list(initial_messages)
+        self._current_policy: dict[str, Any] = deepcopy(initial_policy)
+        self._messages: list[dict[str, str]] = deepcopy(initial_messages)
         self._history: list[RefinementIteration] = []
+        self._security_cases = SemanticSecurityGate.prepare(security_cases)
 
     # ------------------------------------------------------------------
     # Public properties
@@ -77,12 +81,17 @@ class RefinementSession:
     @property
     def current_policy(self) -> dict[str, Any]:
         """Most recent policy dict — initial or post-refinement."""
-        return self._current_policy
+        return deepcopy(self._current_policy)
+
+    @property
+    def security_cases(self) -> tuple[SecurityCase, ...] | None:
+        """Defensive snapshot of the trusted acceptance suite."""
+        return SemanticSecurityGate.prepare(self._security_cases)
 
     @property
     def history(self) -> list[RefinementIteration]:
         """Ordered list of all refinement iterations, oldest first."""
-        return list(self._history)
+        return deepcopy(self._history)
 
     # ------------------------------------------------------------------
     # Core operation
@@ -93,6 +102,7 @@ class RefinementSession:
         feedback: str,
         *,
         compile: bool = False,
+        security_cases: Sequence[SecurityCase] | None = None,
     ) -> PolicyResult:
         """Refine the current policy with natural-language *feedback*.
 
@@ -122,21 +132,32 @@ class RefinementSession:
             ValidationRetryError: both validation attempts fail.
             PolicyGenerationError: JSON parse error, or ``compile=True``
                                    and compiler unavailable.
+            PolicySecurityError: the refined policy violates a trusted
+                                 security case; session state is unchanged.
         """
         messages = PromptBuilder.build_refine(self._messages, self._current_policy, feedback)
+
+        cases = (
+            SemanticSecurityGate.prepare(security_cases)
+            if security_cases is not None
+            else self._security_cases
+        )
 
         # generate() runs safe_mode pipeline internally
         new_policy, raw = await self._generator.generate(messages, safe_mode=True)
         warnings = self._validator.lint(new_policy)
+        if cases is not None:
+            await SemanticSecurityGate.verify(new_policy, cases)
         compiled = self._compile(new_policy) if compile else None
 
         # Update session state only after full success
         self._messages = messages
-        self._current_policy = new_policy
+        self._current_policy = deepcopy(new_policy)
+        self._security_cases = cases
         self._history.append(
             RefinementIteration(
                 feedback=feedback,
-                policy=new_policy,
+                policy=deepcopy(new_policy),
                 warnings=warnings,
                 timestamp=time.time(),
             )

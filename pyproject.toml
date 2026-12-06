@@ -1,14 +1,16 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77.0.3", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "rbacx"
-version = "1.18.0"
+version = "2.0.0"
 description = "RBAC/ABAC policy engine for Python with policy sets, condition DSL, and hot reload"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { file = "LICENSE" }
+dependencies = ["jsonschema>=4.18"]
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Cheater121", email = "cheater1211@gmail.com" }]
 keywords = ["rbac", "abac", "policy", "authorization"]
 classifiers = [
@@ -17,7 +19,6 @@ classifiers = [
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Development Status :: 5 - Production/Stable",
-  "License :: OSI Approved :: MIT License",
   "Typing :: Typed",
 ]
 
@@ -39,7 +40,7 @@ dates = ["python-dateutil>=2.8"]
 http = ["requests>=2.28"]
 s3 = ["boto3>=1.26"]
 otel = ["opentelemetry-api>=1.25", "opentelemetry-sdk>=1.19"]
-dev = ["pytest", "pytest-cov", "pre-commit>=3.7", "build>=1.2", "ruff>=0.6", "twine", "mypy>=1.8", "pytest-asyncio>=1.1.0"]
+dev = ["pytest", "pytest-cov", "pre-commit>=3.7", "build>=1.2", "setuptools>=77.0.3", "wheel", "ruff==0.6.7", "twine", "mypy>=1.8", "types-jsonschema", "pytest-asyncio>=1.1.0", "hypothesis>=6.140.0"]
 tests = ["pytest>=8", "pytest-asyncio>=1.1.0", "coverage>=7", "hypothesis>=6.140.0"]
 docs = [
   "mkdocs>=1.6.1,<1.7",
@@ -53,7 +54,7 @@ validate = ["jsonschema>=4.18"]
 cache-redis = ["redis>=4.0"]
 rebac-openfga = ["httpx>=0.25"]
 rebac-spicedb = ["authzed>=1.22", "grpcio>=1.60"]
-ai = ["openai>=1.0", "PyYAML>=6.0"]
+ai = ["openai>=1.0", "PyYAML>=6.0", "jsonschema>=4.18"]
 
 [project.scripts]
 rbacx = "rbacx.cli:main"
@@ -66,22 +67,33 @@ target-version = "py310"
 extend-select = ["I", "B"]
 per-file-ignores = { "tests/**/*.py" = ["E402"] }
 
+[tool.pytest.ini_options]
+xfail_strict = true
+asyncio_default_fixture_loop_scope = "function"
+# Real external-service tests live in tests_live/ and are invoked explicitly in CI.
+# An ordinary pytest run must never silently skip them or require Docker.
+testpaths = ["tests"]
+
 [tool.coverage.run]
 source = ["rbacx"]
 branch = true
 
 [tool.coverage.report]
 show_missing = true
+fail_under = 100
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-include-package-data = true
+include-package-data = false
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-rbacx = ["py.typed", "dsl/policy.schema.json", "ai/_prompts/**/*"]
+rbacx = ["py.typed", "dsl/policy.schema.json", "ai/_prompts/system.md", "ai/_prompts/examples/policy.json", "ai/_prompts/examples/schema.json"]
+
+[tool.setuptools.exclude-package-data]
+"*" = ["*.pyc", "*.pyo", "__pycache__/*", "*/__pycache__/*"]
 
 [tool.mypy]
 python_version = "3.10"

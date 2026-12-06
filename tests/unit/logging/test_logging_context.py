@@ -1,6 +1,13 @@
-
 import logging
-from rbacx.logging.context import set_current_trace_id, get_current_trace_id, clear_current_trace_id, gen_trace_id, TraceIdFilter
+
+from rbacx.logging.context import (
+    TraceIdFilter,
+    clear_current_trace_id,
+    gen_trace_id,
+    get_current_trace_id,
+    set_current_trace_id,
+)
+
 
 def test_trace_id_set_get_clear_with_token():
     token = set_current_trace_id("abc")
@@ -8,10 +15,12 @@ def test_trace_id_set_get_clear_with_token():
     clear_current_trace_id(token)
     assert get_current_trace_id() is None
 
+
 def test_trace_id_clear_without_token():
     set_current_trace_id("xyz")
     clear_current_trace_id()
     assert get_current_trace_id() is None
+
 
 def test_gen_trace_id_is_uuid_like_and_filter_injects_record_field(caplog):
     rid = gen_trace_id()

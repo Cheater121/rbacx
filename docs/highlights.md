@@ -41,13 +41,13 @@
 
 ## Testing
 
-* **Coverage**: Meets industry standards. **100%** branch coverage on the core engine and adapters.
+* **Coverage**: CI enforces 100% configured statement and branch coverage with full optional dependencies. Legacy `pragma: no cover` exclusions are separately tracked; see [CI and coverage](ci.md).
 * **Scope**: Tests cover decision logic, rule combining, ABAC operators (including time and collection ops), obligations, policy loading/reloading, and linting.
 
 ## Performance Considerations
 
 * Internal compilation of policies into a fast decision function: rules are sorted by resource-specificity (id-specific → wildcard) and type-incompatible rules are filtered at decision time.  The compiled path is always semantically equivalent to the authoritative interpreter for all combining algorithms.
-* Stateless `Guard` suitable for horizontal scaling; shared policy sources (e.g., S3/file) can be used across instances.
+* Thread-safe `Guard` instances maintain local policy/version state and may use a per-instance cache. For horizontal scaling, configure shared policy sources (e.g., S3/HTTP) and consistent ACL revision handling when enabling distributed ReBAC caching.
 * Documentation includes guidance on avoiding overly broad conditions and caching expensive context computations.
 * **ReBAC checks**: Relationship lookups are memoized within a single decision; backends may implement `batch_check(...)` to reduce round-trips for bulk evaluations.
 

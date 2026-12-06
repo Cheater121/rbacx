@@ -1,14 +1,18 @@
-
 import json
 import types
+
 import pytest
+
 from rbacx import cli
+
 
 def _ok_policy():
     return {"rules": []}
 
+
 def _issues():
     return [{"code": "X", "message": "issue"}]
+
 
 @pytest.mark.parametrize("fmt", ["json", "text"])
 def test_cmd_lint_no_issues_all_formats(tmp_path, capsys, monkeypatch, fmt):
@@ -24,6 +28,7 @@ def test_cmd_lint_no_issues_all_formats(tmp_path, capsys, monkeypatch, fmt):
     else:
         # text formatter prints nothing for empty issues
         assert out.strip() == ""
+
 
 @pytest.mark.parametrize("fmt", ["json", "text"])
 def test_cmd_lint_issues_strict_and_non_strict(tmp_path, capsys, monkeypatch, fmt):

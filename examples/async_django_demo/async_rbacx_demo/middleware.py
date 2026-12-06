@@ -1,6 +1,6 @@
 """Demo-only middleware: reads X-Role header and attaches a fake subject."""
 
-import asyncio
+from rbacx.adapters.django._async import mark_async_callable
 
 
 class XRoleDemoMiddleware:
@@ -16,8 +16,9 @@ class XRoleDemoMiddleware:
 
     def __init__(self, get_response):
         self.get_response = get_response
-        if asyncio.iscoroutinefunction(self.get_response):
-            self._is_coroutine = asyncio.coroutines._is_coroutine  # type: ignore[attr-defined]
+        # Django must recognize an instance with async __call__ as async-capable.
+        # Use the public compatibility helper (Python 3.10 through 3.13).
+        mark_async_callable(self)
 
     async def __call__(self, request):
         role = (

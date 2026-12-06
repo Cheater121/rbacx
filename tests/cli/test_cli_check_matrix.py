@@ -1,12 +1,14 @@
-
 import io
 import json
 import sys
 import types
+
 from rbacx import cli
+
 
 def _ok_policy():
     return {"rules": []}
+
 
 def test_cmd_check_ok_then_lint_no_issues(tmp_path, capsys, monkeypatch):
     # validate OK, lint OK
@@ -22,6 +24,7 @@ def test_cmd_check_ok_then_lint_no_issues(tmp_path, capsys, monkeypatch):
     assert rc == cli.EXIT_OK
     assert out == ["[]", "[]"]
 
+
 def test_cmd_check_ok_then_lint_issues_strict(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(cli, "validate_policy", lambda doc: None, raising=True)
     monkeypatch.setattr(cli, "analyze_policy", lambda *a, **k: [{"code": "X"}], raising=True)
@@ -36,6 +39,7 @@ def test_cmd_check_ok_then_lint_issues_strict(tmp_path, capsys, monkeypatch):
     # text mode: first line "OK", second line holds lint issues (one per line)
     assert out[0] == "OK"
     assert "X" in out[1]
+
 
 def test_cmd_check_from_stdin(monkeypatch, capsys):
     # With buffering in cmd_check, stdin should work

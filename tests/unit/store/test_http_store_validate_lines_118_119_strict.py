@@ -1,5 +1,6 @@
 import sys
 import types
+
 import rbacx.store.http_store as http
 
 
@@ -25,19 +26,27 @@ class _RespStateful:
 
 def test_http_fallback_cache_and_return_lines_118_119(monkeypatch):
     # Content-Type JSON + empty body -> fallback condition true
-    resp = _RespStateful(headers={"ETag": "E-L118", "Content-Type": "application/json"}, text="", content=None)
+    resp = _RespStateful(
+        headers={"ETag": "E-L118", "Content-Type": "application/json"}, text="", content=None
+    )
 
     # requests.get always returns our stateful response
     monkeypatch.setitem(sys.modules, "requests", types.SimpleNamespace(get=lambda *a, **k: resp))
 
     # Enable validation to ensure it's called in fallback path (but don't make it fail)
     called = {"n": 0, "arg": None}
+
     def _vp(obj):
         called["n"] += 1
         called["arg"] = obj
-    monkeypatch.setitem(sys.modules, "rbacx.dsl.validate", types.SimpleNamespace(validate_policy=_vp))
 
-    src = http.HTTPPolicySource("http://example/p.json", validate_schema=True)
+    monkeypatch.setitem(
+        sys.modules, "rbacx.dsl.validate", types.SimpleNamespace(validate_policy=_vp)
+    )
+
+    src = http.HTTPPolicySource(
+        "http://example/p.json", validate_schema=True, block_private_ips=False
+    )
     out = src.load()
 
     # We must have executed the fallback success branch:

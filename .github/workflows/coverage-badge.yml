@@ -2,7 +2,7 @@ name: Coverage Badge
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
 
 permissions:
@@ -14,58 +14,59 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-          cache: 'pip'
-          cache-dependency-path: |
-            **/pyproject.toml
-            **/requirements*.txt
+          cache: pip
 
-      - name: Install project (editable) + test deps
+      - name: Install the complete test environment
         run: |
           python -m pip install --upgrade pip
-          pip install -e .
-          pip install -e '.[yaml,adapters-fastapi,adapters-flask,adapters-drf,adapters-litestar,metrics,dates,http,s3,otel,validate,tests,rebac-openfga,rebac-spicedb,ai]'
-          pip install pytest pytest-cov pytest-asyncio
+          python -m pip install -e '.[dev,tests,yaml,adapters-fastapi,adapters-flask,adapters-drf,adapters-litestar,metrics,dates,http,s3,otel,validate,cache-redis,rebac-openfga,rebac-spicedb,ai]'
 
-      - name: Run tests with coverage (XML + terminal)
+      - name: Audit coverage exclusions
+        run: python scripts/check_coverage_exclusions.py
+
+      - name: Run full test suite with coverage
+        run: coverage run -m pytest -q -o xfail_strict=true --junitxml=test-results.xml
+
+      - name: Reject skipped and xfailed tests
+        run: python scripts/check_test_results.py test-results.xml
+
+      - name: Enforce 100% coverage
         run: |
-          pytest --cov=rbacx --cov-report=xml:coverage.xml --cov-report=term
+          coverage report --show-missing --fail-under=100
+          coverage xml -o coverage.xml
 
-      - name: Extract coverage percent from coverage.xml
+      - name: Extract coverage percentage
         id: cov
         run: |
-          python - << 'PY'
-          import os, xml.etree.ElementTree as ET
-          root = ET.parse("coverage.xml").getroot()
-          line_rate = float(root.attrib.get("line-rate", 0.0))
-          pct = round(line_rate * 100)
-          if pct >= 90: color = "brightgreen"
-          elif pct >= 80: color = "green"
-          elif pct >= 60: color = "yellow"
-          elif pct >= 40: color = "orange"
-          else: color = "red"
-          print(f"Coverage: {pct}% -> {color}")
-          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-              f.write(f"pct={pct}\ncolor={color}\n")
-          PY
+          python - <<'PYCODE'
+          import os
+          import xml.etree.ElementTree as ET
 
-      - name: Generate SVG badge via Shields.io
-        run: |
-          PCT="${{ steps.cov.outputs.pct }}"
-          COLOR="${{ steps.cov.outputs.color }}"
-          curl -sS "https://img.shields.io/badge/coverage-${PCT}%25-${COLOR}.svg" -o coverage.svg
+          root = ET.parse('coverage.xml').getroot()
+          # We have already enforced 100% statements and branches above.
+          lines = float(root.attrib['line-rate'])
+          branches = float(root.attrib['branch-rate'])
+          if lines != 1.0 or branches != 1.0:
+              raise SystemExit('Refusing to publish a 100% badge for incomplete coverage')
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              output.write('pct=100\n')
+          PYCODE
 
-      - name: Prepare badge folder
+      - name: Generate SVG badge
         run: |
+          curl --fail --location --silent --show-error \
+            'https://img.shields.io/badge/coverage-100%25-brightgreen.svg' \
+            -o coverage.svg
           mkdir -p _badge
           mv coverage.svg _badge/
 
-      - name: Publish badge to 'badges' branch
+      - name: Publish badge to badges branch
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: peaceiris/actions-gh-pages@v3
         with:
@@ -73,4 +74,4 @@ jobs:
           publish_branch: badges
           publish_dir: ./_badge
           keep_files: true
-          commit_message: "chore(ci): update coverage badge to ${{ steps.cov.outputs.pct }}%"
+          commit_message: 'chore(ci): update coverage badge to 100%'

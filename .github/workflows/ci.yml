@@ -1,17 +1,44 @@
 name: CI
+
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
+  # Complete CI runs on main are verified by SHA before publishing a release.
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
+  # This is intentionally independent of dev/test extras and all optional SDKs.
+  minimal-install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Build wheel with packaging tools only
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install build
+          python -m build --wheel --outdir dist
+      - name: Smoke-test wheel in isolated base-only environment
+        run: |
+          python -m venv .venv-minimal
+          .venv-minimal/bin/python -m pip install dist/*.whl
+          .venv-minimal/bin/python -m pip check
+          .venv-minimal/bin/python scripts/check_minimal_install.py
+
   test:
+    # Stable matrix job names are required by the release SHA verification gate.
+    name: test (${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         python-version: ['3.10', '3.11', '3.12', '3.13']
 
@@ -21,39 +48,107 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
-          cache: 'pip'  # cache pip wheels to speed up installs
+          cache: pip
 
-      - name: Install deps
+      - name: Install project and ALL testable optional integrations
         run: |
-          python -m pip install -U pip
-          pip install -e .
-          pip install ruff mypy pytest coverage build twine pytest-asyncio
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[dev,tests,yaml,adapters-fastapi,adapters-flask,adapters-drf,adapters-litestar,metrics,dates,http,s3,otel,validate,cache-redis,rebac-openfga,rebac-spicedb,ai]'
 
-      - name: Ruff (lint)
-        run: ruff check src
+      - name: Audit release documentation and versions
+        run: python scripts/check_release_docs.py
 
-      - name: Mypy (types)
+      - name: Audit legacy coverage exclusions
+        run: python scripts/check_coverage_exclusions.py
+
+      - name: Ruff (version aligned with pre-commit)
+        run: |
+          ruff --version
+          ruff check src
+
+      - name: Mypy
         run: mypy src
 
-      - name: Pytest
-        run: pytest -q
+      - name: Full tests with branch coverage
+        run: coverage run -m pytest -q -o xfail_strict=true --junitxml=test-results.xml
 
-      - name: Coverage (generate XML & enforce >=80%)
-        if: matrix.python-version == '3.11'
+      - name: Require zero skipped / xfailed tests
+        run: python scripts/check_test_results.py test-results.xml
+
+      - name: Enforce 100% coverage (statements AND branches)
         run: |
-          coverage run -m pytest -q
+          coverage report --show-missing --fail-under=100
           coverage xml -o coverage.xml
-          coverage report --fail-under=80
 
-      - name: Upload coverage.xml
-        if: matrix.python-version == '3.11'
+      - name: Upload test results
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: coverage-xml
+          name: junit-${{ matrix.python-version }}
+          path: test-results.xml
+          if-no-files-found: ignore
+
+      - name: Upload coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.python-version }}
           path: coverage.xml
 
-      - name: Build (sdist & wheel) + twine check
+      - name: Build and verify distributions
         if: matrix.python-version == '3.11'
         run: |
           python -m build
           twine check dist/*
+          python scripts/check_dist_artifacts.py dist
+
+  # Networked tests are isolated from the 4-version unit matrix: no Docker
+  # needed for an ordinary local pytest run, and no skipped "live" tests.
+  live-integrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install live integration dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[dev,tests,cache-redis,rebac-openfga,rebac-spicedb,s3]'
+
+      - name: Start live integration containers
+        run: docker compose -f .github/integration/docker-compose.yml up --detach
+
+      - name: Wait for service ports
+        run: python scripts/wait_for_live_services.py
+
+      - name: Run real Redis, OpenFGA, SpiceDB and S3 protocol tests
+        env:
+          RBACX_LIVE_SERVICES: '1'
+          RBACX_LIVE_REDIS_URL: redis://127.0.0.1:6379/15
+          RBACX_LIVE_OPENFGA_URL: http://127.0.0.1:8080
+          RBACX_LIVE_SPICEDB_ENDPOINT: 127.0.0.1:50051
+          RBACX_LIVE_SPICEDB_TOKEN: rbacx-live-test-token
+          RBACX_LIVE_S3_ENDPOINT: http://127.0.0.1:9090
+        run: |
+          python -m pytest -q tests_live --junitxml=test-results-live.xml -o xfail_strict=true
+          python scripts/check_test_results.py test-results-live.xml
+
+      - name: Upload live test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-live-integrations
+          path: test-results-live.xml
+          if-no-files-found: ignore
+
+      - name: Diagnose failed services
+        if: failure()
+        run: docker compose -f .github/integration/docker-compose.yml logs --no-color --tail=150
+
+      - name: Stop live integration containers
+        if: always()
+        run: docker compose -f .github/integration/docker-compose.yml down --volumes --remove-orphans

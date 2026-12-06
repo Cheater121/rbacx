@@ -3,7 +3,7 @@ import os
 import tempfile
 import time
 
-from rbacx import Guard, HotReloader
+from rbacx import Action, Context, Guard, HotReloader, Resource, Subject
 from rbacx.store import FilePolicySource
 
 
@@ -39,10 +39,10 @@ def main() -> None:
         print(
             "first:",
             guard.evaluate_sync(
-                subject=type("S", (), {"id": "u", "roles": [], "attrs": {}})(),
-                action=type("A", (), {"name": "read"})(),
-                resource=type("R", (), {"type": "doc", "id": "1", "attrs": {}})(),
-                context=type("C", (), {"attrs": {}})(),
+                subject=Subject(id="u"),
+                action=Action("read"),
+                resource=Resource(type="doc", id="1"),
+                context=Context(),
             ).effect,
         )
 
@@ -53,10 +53,10 @@ def main() -> None:
         print(
             "after:",
             guard.evaluate_sync(
-                subject=type("S", (), {"id": "u", "roles": [], "attrs": {}})(),
-                action=type("A", (), {"name": "read"})(),
-                resource=type("R", (), {"type": "doc", "id": "1", "attrs": {}})(),
-                context=type("C", (), {"attrs": {}})(),
+                subject=Subject(id="u"),
+                action=Action("read"),
+                resource=Resource(type="doc", id="1"),
+                context=Context(),
             ).effect,
         )
     finally:

@@ -15,7 +15,7 @@ linted rbacx policy that is ready to pass directly to `Guard`.
 pip install rbacx[ai]
 ```
 
-This installs `openai>=1.0` and `PyYAML>=6.0` as additional dependencies.
+This installs `openai>=1.0`, `PyYAML>=6.0`, and `jsonschema>=4.18` as additional dependencies.
 
 ---
 
@@ -76,13 +76,13 @@ ai = AIPolicy(
 
 ```python
 result = await ai.from_schema(
-    schema,           # Path | str | dict  (OpenAPI 3.x or 2.0, JSON or YAML)
-    *,
+    "openapi.json",  # Path | str | dict (OpenAPI 3.x or 2.0)
     context="",       # free-form domain hint for the LLM
     safe_mode=True,   # validate → retry → lint pipeline (recommended)
     compile=False,    # also compile the policy (requires rbacx compiler)
     explain=False,    # request per-rule human explanations (extra LLM call)
     raw=False,        # include raw LLM output in result.raw for debugging
+    security_cases=None,  # optional, independently specified authorization assertions
 )
 ```
 
@@ -96,9 +96,90 @@ result = await ai.from_schema(
 
 OpenAPI 3.x and OpenAPI 2.0 (Swagger) are supported.
 
+### How authentication requirements are inferred
+
+The schema parser reads the standard OpenAPI `security` field before generating
+LLM hints. An operation's `security` value **overrides** a top-level `security`
+value, even when it is an empty array:
+
+```yaml
+openapi: 3.0.3
+info: {title: Example API, version: 1.0.0}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}
+security:
+  - bearerAuth: []           # endpoints are protected by default
+paths:
+  /profile:
+    get:
+      responses: {'200': {description: OK}}
+  /health:
+    get:
+      security: []           # override: public endpoint
+      responses: {'200': {description: OK}}
+```
+
+- A non-empty security requirement object (e.g. `{"bearerAuth": []}` or an
+  OAuth2 scope requirement) requires credentials. Multiple objects are OR
+  alternatives; if **any** alternative is `{}`, anonymous access is allowed.
+- `security: []` or `security: [{}]` means credentials are **not mandatory**.
+  This is distinct from an absent `security` field, which inherits the
+  document-level setting.
+- Merely declaring `components.securitySchemes` (OpenAPI 3.x) or
+  `securityDefinitions` (OpenAPI 2.0) does not make an operation protected.
+- If neither level declares `security`, the parser retains a compatibility
+  heuristic: a required operation-level header whose name contains an auth-like
+  fragment (for example `Authorization` or `X-API-Key`) suggests authentication.
+- Explicit but malformed `security` values cause `SchemaParseError`, rather
+  than silently marking the endpoint public.
+
+These booleans are **hints for policy generation**, not proof of correct access
+control. Review and test generated policies before activating them; the parser
+cannot infer tenant boundaries, ownership, or actual server enforcement from
+OpenAPI `security` alone.
+
+The `ai` extra includes `openai`, `PyYAML` and **`jsonschema`**; installing
+`rbacx[ai]` is sufficient for the default `safe_mode=True` validation pipeline.
+
 **`context`** — optional free-form description of your domain, e.g.
 `"multi-tenant SaaS, roles: admin / member / viewer, tenant isolation required"`.
 A richer context produces more precise rules.
+
+### Untrusted OpenAPI metadata and prompt injection
+
+Schemas obtained from other services or users are **untrusted input**. The
+AI-generation prompt now sends an explicitly bounded JSON object containing
+only the necessary fields for each operation: `resource_type`, `path`, `method`,
+`action`, `requires_auth`, and numeric `error_codes`. Free-form `description`,
+`summary`, `operationId`, API title, extensions, examples and response text are
+**not sent** to the generator. Names and URI-template paths with newlines,
+Markdown/role delimiters or unsafe characters are rejected with
+`SchemaParseError`, rather than being inserted as instructions. The limit is
+1,024 operations, 512 characters per path, 128,000 characters for the encoded
+schema and 4,096 characters for `context` (excess context raises `ValueError`).
+
+Caller-supplied `context` and validation-error messages are JSON-quoted,
+not promoted to system instructions. API tags such as `"User Accounts"` and
+Unicode route names remain supported when they match the accepted grammar.
+The legacy `NormalizedSchema.to_prompt_repr()` remains available for display;
+only the generation prompt uses the stricter JSON projection.
+
+**Important:** this reduces the prompt-injection surface, but no prompt
+format or string filter can guarantee that an LLM ignores malicious content.
+`safe_mode=True` checks **DSL validity, not access-control intent**. Always
+review generated permits, explicitly test tenant/owner/role isolation and
+public routes against an independently specified security model, and require
+approval before applying an AI-produced policy to a production `Guard`.
+Treat even a syntactically valid generated policy as untrusted until then.
+
+**`security_cases`** (optional) — trusted authorization assertions checked by
+RBACX itself, independently of the LLM. The gate uses the default Guard type
+semantics (`strict_types=True` in RBACX 2.0); applications that explicitly
+choose `strict_types=False` should additionally test their deployed policy in
+that lax mode. A mismatching result raises
+`PolicySecurityError`; no generated policy is returned and no refinement session
+is replaced. See [Deterministic semantic security gate](#deterministic-semantic-security-gate).
 
 **`safe_mode`** (default `True`) — runs the full validation pipeline:
 
@@ -154,14 +235,91 @@ print(result.raw)   # raw LLM JSON
 
 ---
 
+## Deterministic semantic security gate
+
+**An OpenAPI schema does not define business authorizations.** It cannot tell
+RBACX who owns a resource, which tenants may read each other's data, or which
+roles can delete records. The security gate **never invents** these rules or
+asks the model to judge its own output. The application owner must supply
+expected allow/deny decisions independently of the OpenAPI and LLM responses.
+
+```python
+from rbacx.ai import AIPolicy, PolicySecurityError, SecurityCase
+
+checks = [
+    SecurityCase(
+        name="owner-can-read",
+        subject={"id": "u1", "roles": ["viewer"], "attrs": {"tenant_id": "A"}},
+        action="read",
+        resource={"type": "doc", "id": "d1", "attrs": {"owner_id": "u1", "tenant_id": "A"}},
+        allowed=True,
+    ),
+    SecurityCase(
+        name="cross-tenant-denied",
+        subject={"id": "u1", "roles": ["viewer"], "attrs": {"tenant_id": "A"}},
+        action="read",
+        resource={"type": "doc", "id": "d2", "attrs": {"owner_id": "u1", "tenant_id": "B"}},
+        allowed=False,
+    ),
+    SecurityCase(
+        name="viewer-delete-denied",
+        subject={"id": "u1", "roles": ["viewer"], "attrs": {"tenant_id": "A"}},
+        action="delete",
+        resource={"type": "doc", "id": "d1", "attrs": {"owner_id": "u1", "tenant_id": "A"}},
+        allowed=False,
+    ),
+]
+
+ai = AIPolicy(api_key="...", model="...")
+try:
+    result = await ai.from_schema("openapi.json", security_cases=checks)
+except PolicySecurityError as exc:
+    for failure in exc.failures:
+        print(failure.name, failure.expected, failure.actual, failure.reason)
+    # Reject the candidate: do not activate it in a production Guard.
+else:
+    # The explicitly declared cases passed; human review is still required.
+    print(result.dsl)
+```
+
+Rules for this API:
+
+- Cases must have **unique nonempty names**; `subject.id`, `resource.type`,
+  and `action` are required. Roles are a list, attributes and context are
+  dictionaries, and `allowed` must be a boolean. An explicitly empty suite
+  is rejected instead of silently passing. The exception includes only names
+  and outcomes, not full subjects or resources.
+- Both **positive** and **negative** cases are essential: a deny-all policy
+  passes negative cases alone; an allow-all policy passes positive cases alone.
+  Include cross-tenant access, different owners, all relevant role/action
+  combinations, missing attributes, and legitimate permissions as needed.
+- The gate evaluates decisions with a fresh, default-configuration `Guard` using the
+  normal deterministic RBACX engine, not another LLM. Structural validation
+  runs even when `from_schema(safe_mode=False)` was requested alongside cases.
+- The suite is retained through subsequent `ai.refine_policy(...)` calls.
+  A failing refinement leaves the previous accepted policy and history intact.
+  Replace the suite intentionally with `security_cases=new_checks`; it cannot
+  be silently cleared by passing an empty list. A new explicit starting policy
+  must also pass the inherited suite before it becomes the new baseline.
+- The default gate uses a standalone `Guard`, so external ReBAC providers,
+  custom obligation checkers and live application state are **not simulated**.
+  Tests exercising those services should run separately in application
+  integration tests. Passing finitely many cases is **not proof** of complete
+  security or production readiness.
+
+The gate is opt-in. If `security_cases` is omitted, `safe_mode` retains its
+existing structural-validation and lint behavior; it does not claim semantic
+approval. Do not construct trusted cases from untrusted OpenAPI descriptions
+or from the same LLM that proposed the policy.
+
 ## `refine_policy()` — iterative refinement
 
 ```python
 result = await ai.refine_policy(
-    feedback,         # str  — natural-language instruction
-    *,
+    "deny delete for viewers",  # natural-language instruction
     policy=None,      # dict | None — reset session to this policy first
     compile=False,    # compile the refined policy
+    security_cases=None,  # optional replacement; otherwise inherit accepted suite
 )
 ```
 
@@ -285,7 +443,7 @@ called without a prior `from_schema`.
 
 | Exception | When raised |
 |---|---|
-| `SchemaParseError` | Input schema format unrecognised or file unreadable |
+| `SchemaParseError` | Input schema unrecognised, unreadable, or contains unsafe/oversized metadata for prompt generation |
 | `ValidationRetryError` | Both validation attempts fail in `safe_mode`; carries `.raw` and `.validation_errors` |
 | `PolicyGenerationError` | LLM returns empty/non-JSON response; `compile=True` with unavailable compiler; malformed `input` dict |
 

@@ -1,6 +1,8 @@
 from collections.abc import Iterable
 from typing import Any
 
+from ..core.policy import condition_operators_valid, resource_definition_valid
+
 Issue = dict[str, Any]
 
 
@@ -23,6 +25,8 @@ def _actions(rule: dict[str, Any]) -> tuple[str, ...]:
 def _rtype(rule: dict[str, Any]) -> str | None:
     """Normalize resource.type into a single comparable string or None."""
     r = rule.get("resource") or {}
+    if not isinstance(r, dict):
+        return None
     t = r.get("type")
     if t is None:
         return None
@@ -34,12 +38,16 @@ def _rtype(rule: dict[str, Any]) -> str | None:
 
 def _rid(rule: dict[str, Any]) -> str | None:
     r = rule.get("resource") or {}
+    if not isinstance(r, dict):
+        return None
     rid = r.get("id")
     return None if rid is None else str(rid)
 
 
 def _rattrs(rule: dict[str, Any]) -> dict[str, Any]:
     r = rule.get("resource") or {}
+    if not isinstance(r, dict):
+        return {}
     attrs = (
         r.get("attrs") or r.get("attributes") or {}
     )  # canonical key: "attrs" ("attributes" supported for backward compatibility)
@@ -55,6 +63,8 @@ def _is_broad_resource(rule: dict[str, Any]) -> bool:
 def _resource_covers(earlier: dict[str, Any], later: dict[str, Any]) -> bool:
     er = earlier.get("resource") or {}
     lr = later.get("resource") or {}
+    if not isinstance(er, dict) or not isinstance(lr, dict):
+        return False
 
     et = er.get("type")
     lt = lr.get("type")
@@ -145,6 +155,9 @@ def analyze_policy(
         else:
             id_counts[rid] = id_counts.get(rid, 0) + 1
 
+        if "resource" in rule and not resource_definition_valid(rule["resource"]):
+            issues.append({"code": "INVALID_RESOURCE", "id": rid, "index": idx})
+
         acts = _actions(rule)
         if len(acts) == 0:
             issues.append({"code": "EMPTY_ACTIONS", "id": rid, "index": idx})
@@ -176,9 +189,21 @@ def analyze_policy(
                 }
             )
 
+        if explicit_cond is not None and not condition_operators_valid(explicit_cond):
+            issues.append({"code": "INVALID_CONDITION", "id": rid, "index": idx})
+
+        # Effects must be explicit; never treat an omitted/invalid effect
+        # as permit while linting a policy that the engine would reject.
+        raw_effect = rule.get("effect")
+        effect: str | None
+        if not isinstance(raw_effect, str) or raw_effect.lower() not in ("permit", "deny"):
+            issues.append({"code": "INVALID_EFFECT", "id": rid, "index": idx})
+            effect = None
+        else:
+            effect = raw_effect.lower()
+
         # Required attributes apply to PERMIT rules only
         rtype = _rtype(rule)
-        effect = (rule.get("effect") or "permit").lower()
         if effect == "permit" and rtype and rtype in req:
             attrs = _rattrs(rule)
             missing = [a for a in req[rtype] if a not in attrs]

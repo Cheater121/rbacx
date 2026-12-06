@@ -126,6 +126,7 @@ async def test_async_path_with_async_injections_and_permit(monkeypatch):
 
     g = Guard(
         policy={"any": "thing"},
+        validate_policy=False,
         logger_sink=sink,
         metrics=metrics,
         obligation_checker=obligations,
@@ -231,7 +232,13 @@ def test_obligations_auto_deny_and_reason(monkeypatch):
     sink = SyncLoggerSink()
     obligations = SyncObligationChecker(ok=False, challenge="mfa_required")
 
-    g = Guard(policy={"p": 1}, logger_sink=sink, metrics=metrics, obligation_checker=obligations)
+    g = Guard(
+        policy={"p": 1},
+        logger_sink=sink,
+        metrics=metrics,
+        obligation_checker=obligations,
+        validate_policy=False,
+    )
 
     sub = Subject(id="u", roles=["r"])
     act = Action(name="read")
@@ -256,7 +263,7 @@ async def test_resolver_exception_is_swallowed(monkeypatch):
     """
     monkeypatch.setattr(Guard, "_decide_async", _stub_decide_async_permit, raising=True)
 
-    g = Guard(policy={"p": 1}, role_resolver=FailingRoleResolver())
+    g = Guard(policy={"p": 1}, role_resolver=FailingRoleResolver(), validate_policy=False)
 
     sub = Subject(id="u", roles=["r"])
     act = Action(name="read")

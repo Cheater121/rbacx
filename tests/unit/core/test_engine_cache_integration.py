@@ -77,6 +77,9 @@ def test_cache_hit_returns_cached_raw_decision(monkeypatch):
     g = SpyDeciderGuard(_policy_permit(), cache=DefaultInMemoryCache())
     # build the same env that evaluate will create
     env = _env()
+    # Guard now defaults to strict typing, so include its evaluation flag
+    # when pre-populating a cache entry manually.
+    env["__strict_types__"] = True
     key = g._cache_key(env)
     assert key
     g.cache.set(key, {"decision": "permit", "obligations": [], "policy_id": "p", "reason": None})

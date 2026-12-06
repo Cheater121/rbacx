@@ -1,10 +1,10 @@
-
 import io
 import json
 import sys
 import types
-import pytest
+
 from rbacx import cli
+
 
 def test_cmd_lint_reads_policy_from_stdin_text(monkeypatch, capsys):
     # stdin single-policy
@@ -15,6 +15,7 @@ def test_cmd_lint_reads_policy_from_stdin_text(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert rc == cli.EXIT_OK
     assert out.strip() == "[]"
+
 
 def test_cmd_lint_reads_policyset_from_stdin_text(monkeypatch, capsys):
     doc = {"policies": [{"rules": []}]}

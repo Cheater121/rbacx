@@ -2,7 +2,9 @@ import io
 import json
 import sys
 import types
+
 from rbacx import cli
+
 
 def test_cmd_validate_text_policyset_from_stdin(monkeypatch, capsys):
     stdin_doc = {"policies": [{"rules": []}, {"rules": []}]}
@@ -14,4 +16,3 @@ def test_cmd_validate_text_policyset_from_stdin(monkeypatch, capsys):
 
     assert rc == cli.EXIT_OK
     assert out == "OK"
-

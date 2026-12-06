@@ -20,7 +20,8 @@ def test_before_after_between():
             {"id": "r2", "effect": "deny", "actions": ["read"], "resource": {"type": "doc"}},
         ],
     }
-    g = Guard(pol)
+    # This legacy example deliberately uses ISO strings: opt into lax parsing.
+    g = Guard(pol, strict_types=False)
     d = g.evaluate_sync(
         Subject(id="u"),
         Action("read"),
@@ -45,7 +46,7 @@ def test_before_after_between():
             }
         ]
     }
-    g2 = Guard(pol2)
+    g2 = Guard(pol2, strict_types=False)
     d2 = g2.evaluate_sync(
         Subject(id="u"),
         Action("read"),

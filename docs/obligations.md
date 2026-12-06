@@ -5,8 +5,10 @@ This page documents the built-in obligation types enforced by `BasicObligationCh
 
 ## Obligations and deny decisions
 
-When the engine produces a `deny` decision, `Decision.obligations` is always
-`[]` — obligations from the matched deny rule are intentionally discarded.
+When `Guard` produces a `deny` decision, `Decision.obligations` is always
+`[]` — neither obligations attached to a matched deny rule nor outstanding
+obligations from a failed `permit` are passed to the caller. A custom PEP must
+never execute obligations after access is denied.
 
 This is a deliberate security decision aligned with XACML recommendations:
 
@@ -20,10 +22,11 @@ This is a deliberate security decision aligned with XACML recommendations:
   and is non-empty only on `permit`.
 
 If you need the PEP to know *why* a request was denied, use `Decision.reason`
-and `Decision.rule_id`. For authentication challenges (e.g. `WWW-Authenticate`
-headers on 401 responses) use the dedicated `Decision.challenge` field, which
-is populated by `require_mfa`, `http_challenge`, and similar obligation types
-when they fire on a *permit* decision that fails an obligation check.
+and `Decision.rule_id`. Authentication challenges (e.g. `WWW-Authenticate`
+headers) use the separate `Decision.challenge` field. The Guard sets it either
+when a `permit` fails an authentication obligation or when a **matched explicit
+deny rule** declares the safe, metadata-only `http_challenge` with `on: deny`.
+Neither path grants access.
 
 ## Compatibility
 
@@ -34,20 +37,61 @@ The checker accepts both legacy and modern raw decision shapes:
 
 Rules of thumb:
 
-* Any **non-`permit`** decision fails closed: `(ok=False, challenge=None)`.
+* Any **non-`permit`** decision fails closed: `ok=False`.
 * When effect is **`permit`**, obligations targeted at `permit` are evaluated; if any fails, `(ok=False, challenge=...)`.
-* Obligations can explicitly target an effect via `on: "permit" | "deny"`; those not matching the current effect are ignored.
+* `BasicObligationChecker.check()` supports `on: "permit" | "deny"` for direct
+  callers. **Guard does not invoke custom obligation checkers for explicit deny
+  decisions**; instead, it extracts only `http_challenge` metadata from the
+  winning deny rule (see below). Other deny-side obligations are not executed.
+
+### Errors in custom checkers
+
+`Guard` invokes the configured `obligation_checker.check(...)` for a policy
+`permit` before granting access. **If that call raises an exception**, including
+from an asynchronous checker, the engine logs the failure and returns a
+`Decision` with `allowed=False`, `effect="deny"`, and
+`reason="obligation_failed"`. The rule metadata is retained for diagnostics,
+but executable obligation handlers are **not** invoked and access is not granted.
+A pre-existing policy `deny` is not passed to the checker.
+
+An error is **not** treated like a successful check and is not cached as a
+final authorization result; the checker is called again on the next evaluation,
+even if the underlying policy evaluation came from the decision cache. Ensure
+your PEP uses `Decision.allowed` and does not treat the presence of a matched
+`permit` rule as sufficient for access.
 
 ## Obligations targeting `deny`
 
-Obligations may target the **`deny`** branch via `on: "deny"`. This is useful to surface a machine-readable `challenge` (e.g., `http_basic`) even when the PDP already decided to deny. The PEP can then translate it into `WWW-Authenticate` headers or other UX.
+An **explicitly matched deny rule** may contain `{"on": "deny", "type":
+"http_challenge", "attrs": {"scheme": "Basic"}}`. The evaluator extracts this
+**pure metadata** as `Decision.challenge="http_basic"`; it does not call
+`BasicObligationChecker`, custom checkers, or registered obligation handlers.
+`Decision.allowed` stays `False`, and `Decision.obligations` stays `[]`.
+On a successful `permit`, the Guard exposes and executes only obligations
+whose target is `permit` (or omitted, which defaults to `permit`); a deny-side
+`http_challenge` attached to a permit rule does nothing.
+
+Only `http_challenge` with explicit `on: deny` is supported on this path;
+other obligation types have no effect. Schemes `Basic`, `Bearer`, and `Digest`
+map to `http_basic`, `http_bearer`, and `http_digest`. Unknown or missing
+schemes map to `http_auth`. Optional `condition` is evaluated against the
+request environment; a false or invalid condition produces **no challenge**,
+without altering the deny decision. When combining policies, **only the
+selected deny rule/policy** may provide a challenge; an overridden deny cannot
+leak a challenge into an allowed decision. Default-deny (`no_match`) and
+invalid policies do not emit policy-authored challenges.
+
+The PEP decides whether an HTTP 401 with `WWW-Authenticate` is appropriate;
+a policy `deny` is not automatically an authentication failure. Avoid exposing
+internal `Decision.reason` or `rule_id` in a public response.
 
 ## Built-in obligation types
 
 > Unless noted, these apply when `on: "permit"`.
 
 * `require_mfa` → `challenge="mfa"` when `context.attrs["mfa"]` is falsy.
-* `require_level` (`attrs.min`) → `challenge="step_up"` when `context.attrs["auth_level"] < min`.
+* `require_level` (`attrs.min`) → `challenge="step_up"` if the authentication
+  level is below the required minimum **or if either value is missing/invalid**.
 * `http_challenge` (`on: permit|deny`, `attrs.scheme` = `Basic|Bearer|Digest`) →
   `challenge="http_basic" | "http_bearer" | "http_digest"`; unknown/omitted scheme → `http_auth`.
 * `require_consent` (optional `attrs.key`) → `challenge="consent"` when consent is missing.
@@ -56,7 +100,8 @@ Obligations may target the **`deny`** branch via `on: "deny"`. This is useful to
   * Without a key: expect any truthy `context.attrs["consent"]`.
 * `require_terms_accept` → `challenge="tos"` when `context.attrs["tos_accepted"]` is falsy.
 * `require_captcha` → `challenge="captcha"` when `context.attrs["captcha_passed"]` is falsy.
-* `require_reauth` (`attrs.max_age`) → `challenge="reauth"` when `context.attrs["reauth_age_seconds"] > max_age`.
+* `require_reauth` (`attrs.max_age`) → `challenge="reauth"` if the last
+  authentication is too old **or if either value is missing/invalid**.
 * `require_age_verified` → `challenge="age_verification"` when `context.attrs["age_verified"]` is falsy.
 
 ## Policy examples
@@ -70,19 +115,32 @@ obligations:
     type: require_mfa
 ```
 
-### JSON — HTTP challenge on `deny`
+### JSON — HTTP challenge on an explicit `deny`
 
 ```json
 {
-  "obligations": [
+  "rules": [
     {
-      "on": "deny",
-      "type": "http_challenge",
-      "attrs": { "scheme": "Basic" }
+      "id": "deny-unauthenticated-read",
+      "effect": "deny",
+      "actions": ["read"],
+      "resource": { "type": "document" },
+      "condition": { "==": [{ "attr": "context.authenticated" }, false] },
+      "obligations": [
+        {
+          "on": "deny",
+          "type": "http_challenge",
+          "attrs": { "scheme": "Bearer" }
+        }
+      ]
     }
   ]
 }
 ```
+
+For a matching deny, `Decision.challenge` is `"http_bearer"` and
+`Decision.obligations` is `[]`. For nonmatching rules the default deny has no
+challenge. No deny-side handler runs.
 
 ### YAML — Geo-fencing (custom extension example)
 
@@ -213,9 +271,12 @@ is always required on permit.
 
 ### Error handling
 
-If the condition raises a type error or exceeds the depth limit, the obligation
-is **skipped** (fail-safe).  A broken condition never causes the obligation to
-fire unexpectedly.
+When a conditional obligation applies to a `permit` decision, a condition that
+returns `False` skips that obligation. A condition that raises
+`ConditionTypeError` or `ConditionDepthError` instead **denies** the permit
+(`reason="obligation_failed"` in `Guard`). A broken condition must never turn
+a required authorization check into a no-op. This also applies to executable
+obligation handlers, including when a custom checker permits the raw decision.
 
 ---
 ## Context contract (quick reference)
@@ -290,14 +351,13 @@ conditions are accessible:
 | `resource.attrs.*` | Resource attributes |
 | `context.*` | Context attributes |
 
-### Fail-safe behaviour
+### Fail-closed behaviour
 
-If a condition raises a type error (`ConditionTypeError`) or exceeds the
-nesting depth limit (`ConditionDepthError`), the obligation is **skipped**
-— not enforced.  This prevents a broken condition from inadvertently
-blocking all access.
-
-Obligations without a `condition` field behave exactly as before.
+A condition that evaluates to `False` skips its obligation. A condition that
+raises `ConditionTypeError` or `ConditionDepthError` denies the permit instead
+of silently dropping the obligation. This prevents a malformed policy from
+bypassing MFA, consent, reauthentication, or a registered obligation handler.
+Obligations without a `condition` field behave as before.
 
 ## Executable obligation handlers
 
@@ -332,8 +392,9 @@ Handler signature: `(decision: Decision, context: Context) -> None` (sync or asy
 * When the first handler raises, subsequent handlers are **skipped** (fail-fast).
 * Registering a handler for a type that already has one **replaces** the
   previous handler.
-* Conditional obligations (`condition` field) are respected — the handler is
-  skipped when the condition evaluates to `False`.
+* Conditional obligations (`condition` field) are respected — a `False`
+  condition skips the handler; an invalid condition denies access without
+  invoking the handler.
 * Unregistered obligation types are left in `Decision.obligations` for manual
   handling — backward-compatible with the existing approach.
 
@@ -345,5 +406,28 @@ Handler signature: `(decision: Decision, context: Context) -> None` (sync or asy
 
 * Keep obligation handlers **pure** (no I/O) and quick; they run in the request path.
 * Use `on: "deny"` to add *diagnostics/UX* to denials (e.g., prompt client re-auth).
-* When parsing numeric attrs (e.g., `min`, `max_age`), default invalid values to **0** and fail closed.
+* For `require_level` and `require_reauth`, **do not** omit `attrs.min` or
+  `attrs.max_age`. Both thresholds and the corresponding context values
+  (`auth_level`, `reauth_age_seconds`) must be non-negative integers (decimal
+  integer strings are accepted for backward compatibility). Missing values,
+  booleans, fractions, negatives, and malformed strings fail closed with
+  `step_up` or `reauth`, respectively. Missing context is *not* interpreted as
+  a freshly authenticated user.
 * Unknown `type` values should be treated as **advice** and ignored by the checker unless you explicitly implement them.
+
+## Masking and redaction paths
+
+The `apply_obligations(...)` helper supports `mask_fields` and `redact_fields`
+with dotted paths and optional list indices such as `items[0].token`.
+Negative indices are ignored rather than overwriting the last item. A single
+path can expand an existing list by at most 1024 entries to avoid accidental
+large allocations (e.g. `items[2000000]`). Existing entries beyond that
+index may be masked normally.
+
+For compatibility, the helper's default ``strict=False`` treats malformed
+paths as no-ops and ignores unknown obligation types. Opt in to
+``apply_obligations(..., strict=True)`` to raise `ValueError` for malformed
+specifications, invalid paths or incompatible path containers. The
+`DecisionLogger` uses strict mode by default when redactions are configured:
+if redaction cannot be completed, it logs an error marker instead of the
+potentially sensitive `env` (see [Logging](logging.md)).

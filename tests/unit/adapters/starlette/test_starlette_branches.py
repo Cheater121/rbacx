@@ -1,16 +1,20 @@
 import pytest
+
 pytest.importorskip("starlette", reason="Optional dep: Starlette not installed")
 
 import types
-import inspect
+
 import rbacx.adapters.starlette as st
+
 
 def _build_env(_req):
     return ("sub", "act", "res", "ctx")
 
+
 def test_deny_headers_with_reason_sets_header():
     headers = st._deny_headers("nope", add_headers=True)
     assert headers.get("X-RBACX-Reason") == "nope"
+
 
 @pytest.mark.asyncio
 async def test_dependency_returns_jsonresponse_instance_when_callable(monkeypatch):
@@ -21,6 +25,7 @@ async def test_dependency_returns_jsonresponse_instance_when_callable(monkeypatc
     dep = st.require_access(G(), _build_env, add_headers=True)
     deny = await dep(object())
     assert getattr(deny, "status_code", 403) == 403
+
 
 @pytest.mark.asyncio
 async def test_async_wrapper_coerces_non_callable_deny_to_asgi(monkeypatch):
@@ -58,6 +63,7 @@ async def test_async_wrapper_coerces_non_callable_deny_to_asgi(monkeypatch):
         # Some stubs may be ASGI-callable; if so, we cannot assert attrs here.
         assert callable(deny)
 
+
 @pytest.mark.asyncio
 async def test_dependency_coerces_when_JSONResponse_is_none(monkeypatch):
     class G:
@@ -72,6 +78,7 @@ async def test_dependency_coerces_when_JSONResponse_is_none(monkeypatch):
     deny = await dep(object())
     assert getattr(deny, "status_code", 403) == 403
 
+
 @pytest.mark.asyncio
 async def test_sync_wrapper_returns_callable_deny_unchanged(monkeypatch):
     class G:
@@ -79,8 +86,10 @@ async def test_sync_wrapper_returns_callable_deny_unchanged(monkeypatch):
             class D:
                 status_code = 403
                 headers = {}
+
                 async def __call__(self, scope, receive, send):
                     pass
+
             return types.SimpleNamespace(allowed=False, reason="no", response=D())
 
     @st.require_access(G(), _build_env, add_headers=True)

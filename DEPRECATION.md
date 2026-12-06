@@ -23,3 +23,12 @@ Once something is marked `Deprecated`, removal will happen **no earlier** than:
 ## Exceptions
 
 Critical security fixes may require immediate behavior changes.
+
+## Upgrade from 1.x to 2.0.0
+
+The public root imports remain available. This major release nevertheless
+intentionally tightens authorization behavior and defaults in security-sensitive
+situations. Some of these fixes were introduced together, without a separate
+intermediate deprecation release; there are no deprecated-API removals hidden
+behind this change. Review the [2.0 migration guide](docs/migration_1_to_2.md)
+and test production policies before upgrading.

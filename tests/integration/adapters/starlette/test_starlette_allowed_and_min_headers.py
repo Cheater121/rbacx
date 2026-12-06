@@ -1,12 +1,17 @@
 import pytest
+
 pytest.importorskip("starlette", reason="Optional dep: Starlette not installed")
 
 import types
-from rbacx.adapters.starlette import require_access
+
 from starlette.responses import JSONResponse
+
+from rbacx.adapters.starlette import require_access
+
 
 def _build_env(_req):
     return None, None, None, None
+
 
 @pytest.mark.asyncio
 async def test_starlette_allowed_pass_through():
@@ -20,4 +25,4 @@ async def test_starlette_allowed_pass_through():
 
     resp = await handler(object())
     # Should pass through and return the handler's response (ASGI-compatible)
-    assert hasattr(resp, "__call__") or getattr(resp, "status_code", 200) == 200
+    assert callable(resp) or getattr(resp, "status_code", 200) == 200

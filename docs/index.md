@@ -2,6 +2,9 @@
 
 **RBAC + ABAC + ReBAC authorization for Python** with a clean architecture, declarative JSON policies, framework adapters, and optional hot reloading.
 
+**2.0.0 is being prepared and is not published yet.** See the
+[major-version migration guide](migration_1_to_2.md) for security behavior changes.
+
 ---
 
 ## Inspiration & Philosophy
@@ -27,10 +30,10 @@ RBACX is inspired by:
 - **Hot reload** from file/HTTP/S3 using ETag checks.
 - **Adapters** for FastAPI/Starlette, Flask, Django/DRF, Litestar.
 - **Observability**: logging hooks and metrics sinks (Prometheus/OpenTelemetry).
-- **Optional decision caching**: pluggable cache (`AbstractCache`) per `Guard`, with in-memory LRU+TTL default. Enable via `cache` / `cache_ttl`; clear with `guard.clear_cache()`.
+- **Optional decision caching**: pluggable cache (`AbstractCache`) per `Guard`, disabled by default. Supply a cache implementation (e.g. `DefaultInMemoryCache` or `RedisCache`) through `cache=` and choose a `cache_ttl` if needed; clear with `guard.clear_cache()`.
 - **CLI & linting**: `rbacx validate` to schema‑check, `rbacx lint` to lint, `rbacx check` to validate then lint.
 - **AI Policy Authoring** (`rbacx[ai]`): generate policies from OpenAPI schemas, refine iteratively with natural-language feedback, and explain decisions in plain English.
-- **Test coverage** around **100%** across core decision paths.
+- **Test coverage**: CI requires 100% of configured statement and branch coverage with a tracked register of legacy exclusions (see [CI and coverage](ci.md)).
 
 ---
 
@@ -51,7 +54,7 @@ pip install rbacx
       "effect": "permit",
       "actions": ["read"],
       "resource": { "type": "doc" },
-      "condition": { "==": [ { "attr": "resource.visibility" }, "public" ] },
+      "condition": { "==": [ { "attr": "resource.attrs.visibility" }, "public" ] },
       "obligations": [ { "type": "require_mfa", "on": "permit" } ]
     }
   ]
@@ -59,21 +62,33 @@ pip install rbacx
 ```
 
 ### 3) Evaluate in Python
+
+The public evaluator accepts `Subject`, `Action`, `Resource`, and optional
+`Context` objects; request dictionaries or bare action strings are not its API.
+
 ```python
-from rbacx import Guard
+from rbacx import Action, Context, Guard, Resource, Subject
 
-policy = {...}  # load JSON as a dict
-g = Guard(policy)
+policy = {
+    "algorithm": "deny-overrides",
+    "rules": [{
+        "id": "allow_read_public",
+        "effect": "permit",
+        "actions": ["read"],
+        "resource": {"type": "doc"},
+        "condition": {"==": [{"attr": "resource.attrs.visibility"}, "public"]},
+        "obligations": [{"type": "require_mfa", "on": "permit"}],
+    }],
+}
 
-decision = g.evaluate_sync(
-    subject={"id": "u1", "roles": ["reader"]},
-    action="read",
-    resource={"type": "document", "visibility": "public"},
-    context={"mfa": True},
+result = Guard(policy).evaluate_sync(
+    subject=Subject(id="u1", roles=["reader"]),
+    action=Action("read"),
+    resource=Resource(type="doc", id="d1", attrs={"visibility": "public"}),
+    context=Context(attrs={"mfa": True}),
 )
-
-assert decision.allowed is True
-print(decision.effect, decision.reason, decision.rule_id, decision.obligations)
+assert result.allowed is True
+print(result.effect, result.reason, result.rule_id)
 ```
 
 ### 4) (Optional) Use a web adapter
@@ -86,7 +101,8 @@ from rbacx.adapters.fastapi import require_access
 
 app = FastAPI()
 
-policy = {...}  # reuse the policy from above or define one here
+policy = {"rules": [{"id": "docs_read", "effect": "permit", "actions": ["read"],
+                     "resource": {"type": "doc"}}]}
 guard = Guard(policy)
 
 def build_env(request: Request):
@@ -105,6 +121,7 @@ def docs():
 ## Documentation map
 
 **Start here**
+- [Upgrade 1.x → 2.0.0](migration_1_to_2.md)
 - [Quickstart](quickstart.md)
 - [Why choose RBACX](why_choose.md)
 - [Highlights](highlights.md)

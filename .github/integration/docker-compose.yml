@@ -1,0 +1,28 @@
+# Real networked integration services. Only loopback ports are published.
+# Keep image versions pinned; upgrade intentionally after an integration run.
+services:
+  redis:
+    image: redis:7.4-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  openfga:
+    image: openfga/openfga:v1.18.2
+    command: ["run", "--playground-enabled=false"]
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  spicedb:
+    image: authzed/spicedb:v1.57.0
+    command:
+      - "serve"
+      - "--grpc-preshared-key=rbacx-live-test-token"
+      - "--datastore-engine=memory"
+    ports:
+      - "127.0.0.1:50051:50051"
+
+  s3mock:
+    # S3-compatible endpoint, not AWS S3 or MinIO.
+    image: adobe/s3mock:5.2.0
+    ports:
+      - "127.0.0.1:9090:9090"

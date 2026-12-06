@@ -1,14 +1,15 @@
-
-import json
 import argparse
-import pytest
-from rbacx.cli import _parse_require_attrs, cmd_lint, build_parser
+import json
+
+from rbacx.cli import _parse_require_attrs, build_parser, cmd_lint
+
 
 def test_parse_require_attrs():
     assert _parse_require_attrs(None) == {}
     s = "subject:id,org;resource:type"
     out = _parse_require_attrs(s)
-    assert out == {"subject": ["id","org"], "resource": ["type"]}
+    assert out == {"subject": ["id", "org"], "resource": ["type"]}
+
 
 def test_cmd_lint_prints_issues(tmp_path, capsys):
     pol = {"rules": [{"id": "", "actions": [], "resource": {"type": "*"}}]}
@@ -20,6 +21,7 @@ def test_cmd_lint_prints_issues(tmp_path, capsys):
     data = json.loads(stdout)
     assert isinstance(data, list) and data
     assert any(i.get("code") in {"MISSING_ID", "EMPTY_ACTIONS", "BROAD_RESOURCE"} for i in data)
+
 
 def test_build_parser_parses_lint_command():
     parser = build_parser()

@@ -31,8 +31,9 @@ def test_match_resource_type_id_and_attrs_list_one_of():
 
 
 def test_eval_condition_unknown_operator_and_as_collection_error():
-    # unknown operator returns False
-    assert eval_condition({"unknown": [1, 2]}, {}) is False
+    # An unknown operator is not a false condition: negation must not flip it to True.
+    with pytest.raises(ConditionTypeError, match="unknown_condition_operator"):
+        eval_condition({"unknown": [1, 2]}, {})
     # _as_collection rejects wrong types via ConditionTypeError (indirectly via 'in')
     with pytest.raises(ConditionTypeError):
         eval_condition({"in": [{"attr": "a"}, 123]}, {"a": 1})

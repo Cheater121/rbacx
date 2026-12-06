@@ -1,6 +1,4 @@
 import pytest
-import types
-import inspect
 
 pytest.importorskip("starlette")
 

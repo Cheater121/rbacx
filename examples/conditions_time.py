@@ -21,12 +21,14 @@ def main() -> None:
             }
         ]
     }
+    # Strict Types (RBACX 2.0.0): policy timestamps are ISO-8601 literals,
+    # request attributes must be timezone-aware datetime objects.
     g = Guard(policy)
     d = g.evaluate_sync(
         subject=Subject(id="u"),
         action=Action("read"),
         resource=Resource(type="doc"),
-        context=Context(attrs={"when": now.isoformat()}),
+        context=Context(attrs={"when": now}),
     )
     print(d.allowed, d.reason)  # True, matched
 

@@ -35,11 +35,11 @@ tuples:
     relation: viewer
     object: site:site1
 
-  - user: site:site1#viewer
+  - user: site:site1
     relation: parent
     object: camera:cam1
 
-  - user: camera:cam1#viewer
+  - user: camera:cam1
     relation: parent
     object: clip:clip1
 

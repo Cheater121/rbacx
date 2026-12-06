@@ -1,10 +1,11 @@
 # pip install rbacx[ai]
 import asyncio
 import json
+import os
 
 from rbacx.ai import AIPolicy
 
-API_KEY = "sk-..."  # ← insert your API key here
+API_KEY = os.environ.get("RBACX_AI_API_KEY", "")
 SCHEMA = "openapi.json"  # ← path to your schema (JSON or YAML)
 MODEL = "gpt-5.4-mini"  # gpt-5 / claude-3-5-sonnet / llama3 / etc.
 BASE_URL = None  # None = OpenAI; for other providers use:
@@ -12,6 +13,8 @@ BASE_URL = None  # None = OpenAI; for other providers use:
 
 
 async def main():
+    if not API_KEY:
+        raise SystemExit("Set RBACX_AI_API_KEY before running this demo")
     ai = AIPolicy(api_key=API_KEY, model=MODEL, base_url=BASE_URL)
 
     # ── 1. Generate policy from schema ───────────────────────────────

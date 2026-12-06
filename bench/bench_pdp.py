@@ -24,10 +24,14 @@ def gen_policy(n: int) -> dict:
 
 
 def run(size: int, iters: int):
+    if size < 2:
+        raise ValueError("policy size must be at least 2")
+    if iters < 1:
+        raise ValueError("iterations must be at least 1")
     pol = gen_policy(size)
     guard = Guard(pol)  # compiles under the hood
     s = Subject(id="u")
-    r = Resource(type="doc", attrs={"k": size // 2})
+    r = Resource(type="doc", attrs={"k": (size - 1) // 2})
     a = Action("read")
     c = Context()
     lat = []
@@ -54,6 +58,10 @@ def main():
     ap.add_argument("--sizes", type=int, nargs="+", default=[10, 50, 100, 500, 1000])
     ap.add_argument("--iters", type=int, default=200)
     args = ap.parse_args()
+    if any(size < 2 for size in args.sizes):
+        ap.error("--sizes must be integers of at least 2")
+    if args.iters < 1:
+        ap.error("--iters must be a positive integer")
     print("size,avg_ms,p50_ms,p90_ms,allowed")
     for s in args.sizes:
         r = run(s, args.iters)

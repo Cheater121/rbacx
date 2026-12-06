@@ -1,17 +1,22 @@
 import types
+
 import pytest
 
 flask = pytest.importorskip("flask", reason="Optional dep: Flask not installed")
 from flask import Flask
+
 from rbacx.adapters.flask import require_access
+
 
 def _build_env(_req):
     return None, None, None, None
+
 
 def _with_ctx(call):
     app = Flask(__name__)
     with app.app_context():
         return call()
+
 
 def test_flask_guard_allows():
     class AllowGuard:
@@ -23,6 +28,7 @@ def test_flask_guard_allows():
         return "OK"
 
     assert _with_ctx(view) == "OK"
+
 
 def test_flask_guard_denies_with_headers():
     class DenyGuard:

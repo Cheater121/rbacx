@@ -1,47 +1,96 @@
 name: Release
+
 on:
   release:
-    types: [published]   
-  workflow_dispatch:      
+    types: [published]
+  # Manual runs validate and build only; never upload to PyPI.
+  workflow_dispatch:
 
 permissions:
-  contents: read          
+  contents: read
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      commit_sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Resolve checked-out release commit SHA
+        id: commit
+        shell: bash
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Require prior complete CI success for exact release SHA
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RBACX_REPOSITORY: ${{ github.repository }}
+          RBACX_COMMIT_SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          python scripts/check_release_ci.py \
+            --repository "$RBACX_REPOSITORY" --sha "$RBACX_COMMIT_SHA"
+
   build:
+    needs: verify
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+        with:
+          # Never build from a different branch/tag than the verified commit.
+          ref: ${{ needs.verify.outputs.commit_sha }}
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-          cache: 'pip'
+          cache: pip
 
-      - name: Build sdist & wheel
+      - name: Build sdist and wheel
         run: |
-          python -m pip install -U pip
+          python -m pip install --upgrade pip
           python -m pip install build twine
           python -m build
           twine check dist/*
+          python scripts/check_dist_artifacts.py dist
 
-      - name: Upload dist/
+      - name: Smoke-test wheel without optional SDKs
+        run: |
+          python -m venv .venv-release-smoke
+          .venv-release-smoke/bin/python -m pip install dist/*.whl
+          .venv-release-smoke/bin/python -m pip check
+          .venv-release-smoke/bin/python scripts/check_minimal_install.py
+
+      - name: Require release tag to match distribution version
+        if: github.event_name == 'release'
+        env:
+          RBACX_RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: python scripts/check_dist_artifacts.py dist --release-tag "$RBACX_RELEASE_TAG"
+
+      - name: Upload verified distributions
         uses: actions/upload-artifact@v4
         with:
           name: dist
           path: dist/*
 
   publish:
+    # A manual workflow_dispatch must never be able to publish by accident.
+    if: github.event_name == 'release'
     needs: build
     runs-on: ubuntu-latest
     environment:
       name: pypi
       url: https://pypi.org/p/rbacx
     permissions:
-      id-token: write       
+      id-token: write
       contents: read
     steps:
-      - name: Download dist/
+      - name: Download verified distributions
         uses: actions/download-artifact@v4
         with:
           name: dist
@@ -51,4 +100,3 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist
-          

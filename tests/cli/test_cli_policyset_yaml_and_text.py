@@ -1,10 +1,11 @@
-
-import json
 import types
+
 import pytest
+
 from rbacx import cli
 
 yaml = pytest.importorskip("yaml")
+
 
 def test_cmd_lint_policyset_yaml_ok(tmp_path, capsys):
     p = tmp_path / "ps.yaml"
@@ -15,6 +16,7 @@ def test_cmd_lint_policyset_yaml_ok(tmp_path, capsys):
     out = capsys.readouterr().out
     assert rc == cli.EXIT_OK
     assert out.strip() == ""
+
 
 def test_cmd_validate_policyset_yaml_ok(tmp_path, capsys):
     p = tmp_path / "ps.yaml"

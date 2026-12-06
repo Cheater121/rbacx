@@ -5,7 +5,7 @@ A common mapping when using RBACX in web apps:
 | Decision / reason                         | HTTP code | Notes |
 |-------------------------------------------|-----------|-------|
 | `permit`                                  | 200/204   | Proceed |
-| `explicit_deny`                           | 403       | Hard deny |
+| `explicit_deny`                           | 403 (optionally 401 for a verified authentication challenge) | Hard deny. An explicit `on: deny` / `http_challenge` on the winning rule may set `Decision.challenge` without changing the denial or running handlers. PEP must decide whether 401 and `WWW-Authenticate` are appropriate. |
 | `no_match` / `no_match_policy`            | 403       | Deny-by-default |
 | `condition_mismatch`                      | 403       | Policy matched but condition evaluated to False |
 | `condition_type_mismatch`                 | 500       | Authoring/data issue; investigate |

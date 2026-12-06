@@ -100,10 +100,11 @@ def test_as_collection_and_between_guard_raises():
 
 
 def test_eval_condition_equality_and_inequality_and_default():
-    # Covers '==' and '!=' and default False
+    # Covers equality and rejection of unsupported operators.
     assert eval_condition({"==": [1, 1]}, {}) is True
     assert eval_condition({"!=": [1, 2]}, {}) is True
-    assert eval_condition({"__unknown__": [1, 2]}, {}) is False
+    with pytest.raises(ConditionTypeError, match="unknown_condition_operator"):
+        eval_condition({"__unknown__": [1, 2]}, {})
 
 
 def test_eval_condition_numeric_relations():
@@ -171,11 +172,15 @@ def test_evaluate_rules_not_list_early_return():
 
 def test_evaluate_action_mismatch_and_resource_mismatch_reasons():
     # Action mismatch -> reason set accordingly
-    pol = {"rules": [{"id": "r1", "actions": ["read"]}]}
+    pol = {"rules": [{"id": "r1", "effect": "permit", "actions": ["read"]}]}
     out = evaluate(pol, {"action": "write", "resource": {"type": "doc"}})
     assert out["reason"] == "action_mismatch"
     # Resource mismatch -> reason set accordingly
-    pol = {"rules": [{"id": "r1", "actions": ["read"], "resource": {"type": "doc"}}]}
+    pol = {
+        "rules": [
+            {"id": "r1", "effect": "permit", "actions": ["read"], "resource": {"type": "doc"}}
+        ]
+    }
     out = evaluate(pol, {"action": "read", "resource": {"type": "img"}})
     assert out["reason"] == "resource_mismatch"
 
@@ -183,14 +188,28 @@ def test_evaluate_action_mismatch_and_resource_mismatch_reasons():
 def test_evaluate_condition_mismatch_and_type_mismatch():
     # condition evaluates to False -> condition_mismatch
     pol = {
-        "rules": [{"id": "r1", "actions": ["read"], "resource": {}, "condition": {"==": [1, 2]}}]
+        "rules": [
+            {
+                "id": "r1",
+                "effect": "permit",
+                "actions": ["read"],
+                "resource": {},
+                "condition": {"==": [1, 2]},
+            }
+        ]
     }
     out = evaluate(pol, {"action": "read", "resource": {}})
     assert out["reason"] == "condition_mismatch"
     # condition raises -> condition_type_mismatch
     pol = {
         "rules": [
-            {"id": "r1", "actions": ["read"], "resource": {}, "condition": {"startsWith": [1, 2]}}
+            {
+                "id": "r1",
+                "effect": "permit",
+                "actions": ["read"],
+                "resource": {},
+                "condition": {"startsWith": [1, 2]},
+            }
         ]
     }
     out = evaluate(pol, {"action": "read", "resource": {}})
@@ -306,7 +325,7 @@ def test_finalize_deny_overrides_any_permit_and_no_match_paths():
     # No matches at all -> deny/no_match (line ~232)
     pol = {
         "algorithm": "deny-overrides",
-        "rules": [{"id": "r1", "actions": ["read"], "resource": {}}],
+        "rules": [{"id": "r1", "effect": "permit", "actions": ["read"], "resource": {}}],
     }
     out = evaluate(pol, {"action": "write", "resource": {}})
     assert out["decision"] == "deny"
@@ -328,7 +347,7 @@ def test_finalize_permit_overrides_any_deny_and_else_path():
     # Unknown algorithm path (else branch) with no matches -> keep gathered reason and deny
     pol = {
         "algorithm": "something-else",
-        "rules": [{"id": "r1", "actions": ["read"], "resource": {}}],
+        "rules": [{"id": "r1", "effect": "permit", "actions": ["read"], "resource": {}}],
     }
     out = evaluate(pol, {"action": "write", "resource": {}})
     assert out["decision"] == "deny"
@@ -367,11 +386,11 @@ def test_match_resource_attrs_scalar_mismatch_negative():
     assert match_resource(rdef, resource) is False  # exercises the scalar inequality path
 
 
-def test_match_resource_attrs_non_dict_is_ignored_returns_true():
-    # r_attrs is not a dict -> attributes block is skipped entirely, returns True.
+def test_match_resource_attrs_non_dict_fails_closed():
+    # A malformed constraint must not silently become an unrestricted resource match.
     rdef = {"attrs": "not-a-dict"}
     resource = {"attrs": {"any": "thing"}}
-    assert match_resource(rdef, resource) is True
+    assert match_resource(rdef, resource) is False
 
 
 def test_match_resource_attrs_mixed_list_and_scalar_positive():

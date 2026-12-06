@@ -1,7 +1,14 @@
 from collections.abc import Iterable, Sequence
 from typing import Any
 
-from .policy import evaluate as evaluate_policy
+from .policy import (
+    evaluate as evaluate_policy,
+)
+from .policy import (
+    rule_conditions_valid,
+    rule_effects_valid,
+    rule_resources_valid,
+)
 from .policyset import decide as decide_policyset
 
 
@@ -199,6 +206,15 @@ def compile(policy: dict[str, Any]) -> Any:
     # PolicySet: delegate to policyset evaluator (no compilation here)
     if "policies" in policy:
         return lambda env: decide_policyset(policy, env)
+
+    # Fast-path selection drops rules with other actions/resources. If any
+    # effect is invalid, use the unfiltered evaluator to fail closed.
+    if (
+        not rule_effects_valid(policy)
+        or not rule_resources_valid(policy)
+        or not rule_conditions_valid(policy)
+    ):
+        return lambda env: evaluate_policy(policy, env)
 
     all_rules: list[dict[str, Any]] = list(policy.get("rules") or [])
     # Default must match policy.evaluate() -- deny-overrides (conservative).

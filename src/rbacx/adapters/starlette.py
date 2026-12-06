@@ -1,4 +1,6 @@
+import asyncio
 import importlib
+import inspect
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar
 
@@ -25,8 +27,8 @@ else:
     except Exception:
 
         async def run_in_threadpool(func: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:  # type: ignore[no-redef]
-            # Fallback: execute synchronously (only used in tests / no-starlette envs)
-            return func(*args, **kwargs)
+            # Starlette is optional, but synchronous handlers must still run off-loop.
+            return await asyncio.to_thread(func, *args, **kwargs)
 
 
 # Module-level JSONResponse that tests may monkeypatch
@@ -46,27 +48,39 @@ def _coerce_asgi_json_response(
     return _ASGIJSONResponse(data, status_code=status_code, headers=headers)
 
 
-def _eval_guard(
+async def _call_guard(method: Callable[..., Any], env: tuple[Any, Any, Any, Any]) -> Any:
+    """Use native async guard APIs; offload legacy synchronous methods."""
+    if inspect.iscoroutinefunction(method):
+        return await method(*env)
+    result = await asyncio.to_thread(method, *env)
+    # Some custom wrappers are synchronous functions returning awaitables.
+    if inspect.isawaitable(result):
+        return await result
+    return result
+
+
+async def _eval_guard(
     guard: Any, env: tuple[Any, Any, Any, Any]
 ) -> tuple[bool, str | None, str | None, str | None]:
-    sub, act, res, ctx = env
-    # Prefer evaluate_sync (richer), then is_allowed_sync, then is_allowed
-    if hasattr(guard, "evaluate_sync"):
-        d = guard.evaluate_sync(sub, act, res, ctx)
-        return (
-            bool(getattr(d, "allowed", False)),
-            getattr(d, "reason", None),
-            getattr(d, "rule_id", None),
-            getattr(d, "policy_id", None),
-        )
-    if hasattr(guard, "is_allowed_sync"):
-        return bool(guard.is_allowed_sync(sub, act, res, ctx)), None, None, None
-    return (
-        bool(getattr(guard, "is_allowed", lambda *_: False)(sub, act, res, ctx)),
-        None,
-        None,
-        None,
-    )
+    """Prefer the async decision API, preserving legacy synchronous guards."""
+    for name in ("evaluate_async", "evaluate_sync"):
+        method = getattr(guard, name, None)
+        if callable(method):
+            decision = await _call_guard(method, env)
+            return (
+                bool(getattr(decision, "allowed", False)),
+                getattr(decision, "reason", None),
+                getattr(decision, "rule_id", None),
+                getattr(decision, "policy_id", None),
+            )
+
+    for name in ("is_allowed_async", "is_allowed_sync", "is_allowed"):
+        method = getattr(guard, name, None)
+        if callable(method):
+            return bool(await _call_guard(method, env)), None, None, None
+
+    # An unrecognized guard must never authorize a request by default.
+    return False, None, None, None
 
 
 def _deny_headers(reason: str | None, add_headers: bool) -> dict[str, str]:
@@ -91,10 +105,10 @@ def require_access(
 
     async def _dependency(request: Any):
         env = build_env(request)
-        allowed, reason, rule_id, policy_id = _eval_guard(guard, env)
+        allowed, reason, _rule_id, _policy_id = await _eval_guard(guard, env)
         if allowed:
             return None
-        payload = {"detail": reason or "Forbidden"}
+        payload = {"detail": "Forbidden"}
         hdrs = _deny_headers(reason, add_headers)
         if JSONResponse is None:
             return _coerce_asgi_json_response(payload, 403, headers=hdrs)

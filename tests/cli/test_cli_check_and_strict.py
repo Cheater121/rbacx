@@ -1,8 +1,5 @@
-import io
 import json
-import sys
 import types
-import pytest
 
 from rbacx import cli
 
@@ -59,7 +56,12 @@ def test_cmd_check_returns_validation_error_first(monkeypatch, tmp_path):
 
     p = tmp_path / "bad.json"
     # malformed JSON would be raised by parse step; here pass valid JSON, but invalid per schema
-    p.write_text(json.dumps({"rules": [{"id": "r", "effect": "permit", "actions": [], "resource": {"type": "doc"}}]}), encoding="utf-8")
+    p.write_text(
+        json.dumps(
+            {"rules": [{"id": "r", "effect": "permit", "actions": [], "resource": {"type": "doc"}}]}
+        ),
+        encoding="utf-8",
+    )
 
     ns = types.SimpleNamespace(policy=str(p), policyset=False, strict=True, format="json")
     code = cli.cmd_check(ns)
@@ -94,4 +96,3 @@ def test_main_returns_code_instead_of_exiting(monkeypatch, capsys, tmp_path):
 
     assert rc == cli.EXIT_OK
     assert out == "OK"
-

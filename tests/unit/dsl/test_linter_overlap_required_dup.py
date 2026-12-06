@@ -1,16 +1,36 @@
-
 from rbacx.dsl.lint import analyze_policy
+
 
 def test_overlapped_by_deny_and_required_and_dup_id():
     pol = {
-        "algorithm":"deny-overrides",
-        "lint": {"require_attrs": {"doc":["tenant"]}},
-        "rules":[
-            {"id":"deny_all_doc","effect":"deny","actions":["read","write"],"resource":{"type":"doc"}},  # early broad deny
-            {"id":"permit_one","effect":"permit","actions":["read"],"resource":{"type":"doc","attrs":{"tenant":"t1"}}},
-            {"id":"dup1","effect":"deny","actions":["read"],"resource":{"type":"doc","id":"123"}},
-            {"id":"dup2","effect":"deny","actions":["read"],"resource":{"type":"doc","id":"123"}}
-        ]
+        "algorithm": "deny-overrides",
+        "lint": {"require_attrs": {"doc": ["tenant"]}},
+        "rules": [
+            {
+                "id": "deny_all_doc",
+                "effect": "deny",
+                "actions": ["read", "write"],
+                "resource": {"type": "doc"},
+            },  # early broad deny
+            {
+                "id": "permit_one",
+                "effect": "permit",
+                "actions": ["read"],
+                "resource": {"type": "doc", "attrs": {"tenant": "t1"}},
+            },
+            {
+                "id": "dup1",
+                "effect": "deny",
+                "actions": ["read"],
+                "resource": {"type": "doc", "id": "123"},
+            },
+            {
+                "id": "dup2",
+                "effect": "deny",
+                "actions": ["read"],
+                "resource": {"type": "doc", "id": "123"},
+            },
+        ],
     }
     issues = analyze_policy(pol)
     codes = {i["code"] for i in issues}

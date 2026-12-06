@@ -1,7 +1,6 @@
 import sys
 import types
 
-import pytest
 import rbacx.store.http_store as http
 
 
@@ -46,13 +45,18 @@ def test_http_json_fallback_success_validates_caches_and_returns(monkeypatch):
 
     # Capture validation calls (should happen once in fallback success path)
     called = {"n": 0, "arg": None}
+
     def _vp(p):
         called["n"] += 1
         called["arg"] = p
 
-    monkeypatch.setitem(sys.modules, "rbacx.dsl.validate", types.SimpleNamespace(validate_policy=_vp))
+    monkeypatch.setitem(
+        sys.modules, "rbacx.dsl.validate", types.SimpleNamespace(validate_policy=_vp)
+    )
 
-    src = http.HTTPPolicySource("http://example/p.json", validate_schema=True)
+    src = http.HTTPPolicySource(
+        "http://example/p.json", validate_schema=True, block_private_ips=False
+    )
     out1 = src.load()
     out2 = src.load()
 
