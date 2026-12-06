@@ -2,7 +2,6 @@ import io
 import json
 import sys
 import types
-import pytest
 
 from rbacx import cli
 
@@ -14,18 +13,14 @@ def _ok_policy():
 
 def _bad_policy():
     # Invalid per schema: actions must have at least 1 item
-    return {
-        "rules": [
-            {"id": "r", "effect": "permit", "actions": [], "resource": {"type": "doc"}}
-        ]
-    }
+    return {"rules": [{"id": "r", "effect": "permit", "actions": [], "resource": {"type": "doc"}}]}
 
 
 def _policy_set_one_bad():
     return {
         "policies": [
             _ok_policy(),  # index 0: OK
-            _bad_policy(), # index 1: invalid
+            _bad_policy(),  # index 1: invalid
         ]
     }
 
@@ -114,4 +109,3 @@ def test_cmd_validate_missing_optional_dep_maps_to_ENV(monkeypatch, capsys):
 
     assert code == cli.EXIT_ENV
     assert "Install rbacx[validate]" in out
-

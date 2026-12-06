@@ -94,11 +94,11 @@ def test_yaml_parse_error_from_source_is_invalid():
     assert g.policy_state == "INVALID"
 
 
-def test_connection_failure_is_stale_with_explicit_keep_last_valid_default():
+def test_connection_failure_can_explicitly_keep_last_valid():
     g = Guard(policy())
     src = Source()
     src.error = ConnectionError("timeout")
-    r = HotReloader(g, src, initial_load=True)
+    r = HotReloader(g, src, initial_load=True, on_source_error="keep_last_valid")
     assert not r.check_and_reload()
     assert g.policy_state == "STALE" and decision(g).allowed
     src.error = None
@@ -106,11 +106,13 @@ def test_connection_failure_is_stale_with_explicit_keep_last_valid_default():
     assert g.policy_state == "ACTIVE"
 
 
-def test_network_error_can_be_configured_to_deny():
+def test_network_error_denies_by_default():
     g = Guard(policy())
     src = Source()
     src.error = OSError("unavailable")
-    r = HotReloader(g, src, initial_load=True, on_source_error="deny")
+    r = HotReloader(g, src, initial_load=True)
+    assert r.on_source_error == "deny"
+    assert r.max_staleness is None
     assert not r.check_and_reload()
     assert g.policy_state == "STALE" and not decision(g).allowed
     assert decision(g).reason == "stale_policy"
@@ -190,3 +192,95 @@ def test_cached_etag_with_plain_guard_test_double_returns_unchanged():
     assert r.check_and_reload() is True
     assert r.check_and_reload() is False
     assert g.policies == [policy()]
+
+
+@pytest.mark.parametrize("error_type", [ConnectionError, FileNotFoundError, OSError])
+def test_v2_default_denies_cached_permits_on_detected_source_failure(error_type):
+    """The new default must override decisions already cached as permit."""
+    from rbacx.core.cache import DefaultInMemoryCache
+
+    cache = DefaultInMemoryCache()
+    g = Guard(policy(), cache=cache)
+    src = Source()
+    r = HotReloader(g, src, initial_load=True)
+    assert r.check_and_reload()
+    assert decision(g).allowed
+    assert cache._data  # a permit has actually been cached
+
+    src.error = error_type("source unavailable")
+    assert not r.check_and_reload(force=True)
+    assert g.policy_state == "STALE"
+    assert decision(g).reason == "stale_policy"
+    assert not decision(g).allowed
+    assert not cache._data  # stale cached grants must not survive the failure
+
+    src.error = None
+    # The next confirmed *unchanged* ETag should recover without reapplying a policy.
+    r._suppress_until = 0
+    assert r.check_and_reload() is False
+    assert g.policy_state == "ACTIVE"
+    assert decision(g).allowed
+
+
+@pytest.mark.asyncio
+async def test_v2_default_denies_on_async_source_error_and_recovers():
+    g = Guard(policy())
+    src = Source()
+    r = HotReloader(g, src, initial_load=True)
+    assert await r.check_and_reload_async()
+    src.error = ConnectionError("timeout")
+    assert not await r.check_and_reload_async(force=True)
+    assert g.policy_state == "STALE"
+    assert decision(g).reason == "stale_policy"
+    src.error = None
+    assert await r.check_and_reload_async(force=True)
+    assert g.policy_state == "ACTIVE"
+    assert decision(g).allowed
+
+
+def test_explicit_legacy_source_error_mode_still_permits_without_deadline():
+    g = Guard(policy())
+    src = Source()
+    r = HotReloader(
+        g,
+        src,
+        initial_load=True,
+        on_source_error="keep_last_valid",
+        max_staleness=None,
+    )
+    assert r.check_and_reload()
+    assert decision(g).allowed
+    src.error = OSError("temporary storage outage")
+    assert not r.check_and_reload(force=True)
+    assert g.policy_state == "STALE"
+    assert decision(g).allowed
+    assert r.on_source_error == "keep_last_valid"
+    assert r.max_staleness is None
+
+
+@pytest.mark.parametrize("on_invalid_policy", ["deny", "keep_last_valid"])
+def test_source_failure_denies_even_after_invalid_policy_fallback(on_invalid_policy):
+    g = Guard(policy(), on_invalid_policy=on_invalid_policy)
+    src = Source()
+    r = HotReloader(g, src, initial_load=True)
+    assert r.check_and_reload()
+
+    src.version = "v2"
+    src.value = {"rules": [{"id": "invalid", "effect": "permit"}]}
+    assert not r.check_and_reload()
+    assert g.policy_state == "INVALID"
+    assert decision(g).allowed is (on_invalid_policy == "keep_last_valid")
+
+    src.error = ConnectionError("source unavailable")
+    assert not r.check_and_reload(force=True)
+    assert g.policy_state == "INVALID"  # do not obscure the validation failure
+    assert not decision(g).allowed
+    assert decision(g).reason == (
+        "invalid_policy" if on_invalid_policy == "deny" else "stale_policy"
+    )
+
+    src.error = None
+    src.value = policy()
+    assert r.check_and_reload(force=True)
+    assert g.policy_state == "ACTIVE"
+    assert decision(g).allowed

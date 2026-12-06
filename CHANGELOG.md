@@ -4,14 +4,13 @@ All notable changes to this project are documented here. RBACX follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) and the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
-## 2.0.0 — Unreleased (release preparation)
-
+## 2.0.0 — 2026-12-07
 
 **A security-focused major version.** RBACX 2.0.0 makes malformed authorization
 policies and failed security checks deny access instead of allowing an accidental
 permit. Some applications that relied on permissive parsing or mutable policy
 objects will need changes. See the [1.x → 2.0 migration guide](docs/migration_1_to_2.md)
-before deployment. **This version has not yet been published.**
+before deployment.
 
 ### Breaking changes and security fixes
 
@@ -32,6 +31,17 @@ before deployment. **This version has not yet been published.**
   attributes; timezone-qualified ISO literals in JSON policies still work.
   Existing applications can explicitly use `Guard(policy, strict_types=False)`
   for legacy type handling. The AI security-case gate follows the new default.
+- **Deny authorization on detected policy-source failure by default.**
+  `HotReloader(on_source_error="deny")` replaces the 1.x default
+  `"keep_last_valid"`. Source I/O/network errors now mark the Guard `STALE`
+  and immediately deny with `reason="stale_policy"`. Applications prioritizing
+  availability can explicitly opt back into `"keep_last_valid"`; this risks
+  using revoked permissions while upstream is unavailable. A detected source
+  failure also blocks permits when the Guard was already `INVALID` with an
+  explicitly configured invalid-policy fallback.
+  `max_staleness=None` remains unchanged, so production remote-policy
+  deployments should set a finite freshness limit to cover stopped polling.
+  See the [migration guide](docs/migration_1_to_2.md#critical-defaults-changed-in-200).
 - **Protect HTTP policy loading from SSRF by default.**
   `HTTPPolicySource(block_private_ips=True)` is now the default in 2.0.0,
   replacing the 1.x default of `False`. It blocks private/loopback/link-local
@@ -80,9 +90,9 @@ before deployment. **This version has not yet been published.**
   generated policy updates require trusted `SecurityCase` checks.
 
 - **Policy freshness:** `HotReloader(max_staleness=seconds)` optionally denies
-  after an upstream policy has gone unconfirmed for too long. Source outages
-  and malformed updates are treated distinctly; default availability behavior
-  is preserved unless stricter options are enabled.
+  after an upstream policy has gone unconfirmed for too long, including if
+  polling stops. Source outages and malformed updates are treated distinctly;
+  the 2.0.0 source-error default is fail-closed (see above).
 - **Observable reload health:** immutable `HotReloader.diagnostics` exposes
   safe counters, retry information and `ACTIVE` / `STALE` / `INVALID` states.
   An opt-in `PrometheusReloadCollector` provides corresponding metrics without
@@ -127,8 +137,15 @@ before deployment. **This version has not yet been published.**
 
 ### Developer experience, testing and distribution
 
+- **Decouple release publication from repeated optional-SDK installs.** A
+  release reuses a completed successful full `main` CI run for its exact commit
+  SHA and verifies all mandatory jobs. It rebuilds and smoke-tests the wheel
+  without any optional integrations before publishing; the original strict
+  four-version coverage and live integration checks remain required in CI.
+
 - **Fix and test repository demos for 2.0.0.** Correct strict time comparisons,
-  Litestar middleware registration and startup, Django async coroutine marking,
+  Litestar middleware registration and no-argument lifespan hooks, Django
+  async coroutine marking (validated with asgiref across Python versions),
   OpenFGA relationship tuples and benchmark inputs. Add runnable regression
   tests and clarify source checkout requirements for example scripts.
 
@@ -171,10 +188,12 @@ before deployment. **This version has not yet been published.**
    the new fail-closed behavior; pay attention to missing/null ABAC attributes.
 3. Replace in-place policy mutations with `set_policy()` and make ASGI
    injection-only middleware explicitly use `mode="inject"`.
-4. Review **both new 2.0.0 secure defaults**: `strict_types=True` and
-   `HTTPPolicySource(block_private_ips=True)`; private network policy URLs now
-   require an explicit opt-out. Review HotReloader source-error/freshness
-   policies, ReBAC ACL revisions, and external-cache privacy.
+4. Review **all three breaking defaults**: `Guard(strict_types=True)`,
+   `HTTPPolicySource(block_private_ips=True)` and
+   `HotReloader(on_source_error="deny")`. Existing intranet policy URLs require
+   an explicit SSRF opt-out; detected source outages now deny immediately.
+   `HotReloader(max_staleness=None)` is unchanged: set a finite freshness limit
+   for remote policies. Review ReBAC ACL revisions and external-cache privacy.
 5. Roll out with application-specific authorization regression tests and
    monitor deny rates and policy reload state. See the full
    [migration guide](docs/migration_1_to_2.md).

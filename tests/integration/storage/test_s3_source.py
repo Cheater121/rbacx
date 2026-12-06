@@ -1,7 +1,8 @@
 # tests/integration/storage/test_s3_source.py
+import importlib.util
 import sys
 import types
-import importlib.util
+
 import pytest
 
 from rbacx.storage.s3 import S3PolicySource
@@ -50,7 +51,10 @@ class FakeClient:
         return {"ChecksumSHA256": self._checksum_sha256}
 
 
-@pytest.mark.skipif(not _HAS_JSONSCHEMA, reason="jsonschema not installed; skipping schema-validation dependent test")
+@pytest.mark.skipif(
+    not _HAS_JSONSCHEMA,
+    reason="jsonschema not installed; skipping schema-validation dependent test",
+)
 def test_s3_etag_strategy(monkeypatch):
     # Patch client builder to avoid importing boto3
     monkeypatch.setattr(
@@ -160,4 +164,3 @@ def test_s3_build_client_defaults_without_real_boto3(monkeypatch):
     # If it doesn't raise, we covered the default path; returned object type is opaque
     client = S3PolicySource._build_client(session=None, cfg=None, extra={})
     assert client is not None
-

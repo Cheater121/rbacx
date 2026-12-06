@@ -1,4 +1,4 @@
-"""Prevent a GitHub Release from bypassing the full CI and version checks."""
+"""Prevent a GitHub Release from bypassing a completed same-SHA CI run."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def _workflow(filename: str) -> dict:
     return value
 
 
-def test_release_reuses_full_ci_and_blocks_publish_until_verified():
+def test_release_requires_prior_ci_and_blocks_publish_until_verified():
     ci = _workflow("ci.yml")
     release = _workflow("release.yml")
     assert "workflow_call" in ci["on"]
@@ -30,19 +30,46 @@ def test_release_reuses_full_ci_and_blocks_publish_until_verified():
     assert "release" in release["on"]
     assert "published" in release["on"]["release"]["types"]
     assert "workflow_dispatch" in release["on"]
-    assert release["jobs"]["verify"]["uses"] == "./.github/workflows/ci.yml"
+    assert set(ci["jobs"]) >= {"test", "live-integrations", "minimal-install"}
+    assert ci["jobs"]["test"]["name"] == "test (${{ matrix.python-version }})"
+    verify = release["jobs"]["verify"]
+    assert verify["permissions"]["actions"] == "read"
+    assert verify["outputs"]["commit_sha"] == "${{ steps.commit.outputs.sha }}"
+    check = next(s for s in verify["steps"] if s.get("name", "").startswith("Require prior"))
+    assert "scripts/check_release_ci.py" in check["run"]
+    assert check["env"]["RBACX_COMMIT_SHA"] == "${{ steps.commit.outputs.sha }}"
+    assert check["env"]["GITHUB_TOKEN"] == "${{ github.token }}"
+    build = release["jobs"]["build"]
+    assert build["steps"][0]["with"]["ref"] == "${{ needs.verify.outputs.commit_sha }}"
+    assert any("scripts/check_minimal_install.py" in s.get("run", "") for s in build["steps"])
     assert release["jobs"]["build"]["needs"] == "verify"
     assert release["jobs"]["publish"]["needs"] == "build"
+
+
+def test_minimal_ci_installs_only_wheel_and_runtime_dependencies():
+    ci = _workflow("ci.yml")
+    steps = ci["jobs"]["minimal-install"]["steps"]
+    commands = "\n".join(step.get("run", "") for step in steps)
+    assert "python -m build --wheel" in commands
+    assert "python -m venv .venv-minimal" in commands
+    assert "pip install dist/*.whl" in commands
+    assert "python -m pip check" in commands
+    assert "scripts/check_minimal_install.py" in commands
+    assert ".[dev," not in commands
+    assert "adapters-fastapi" not in commands
+    assert "pytest" not in commands
+    assert "mypy" not in commands
 
 
 def test_publish_requires_release_event_and_minimal_oidc_permissions():
     release = _workflow("release.yml")
     jobs = release["jobs"]
     assert jobs["publish"]["if"] == "github.event_name == 'release'"
-    assert jobs["verify"]["permissions"] == {"contents": "read"}
+    assert jobs["verify"]["permissions"] == {"contents": "read", "actions": "read"}
     assert jobs["publish"]["permissions"]["id-token"] == "write"
     assert "id-token" not in release["permissions"]
     assert "id-token" not in jobs["build"].get("permissions", {})
+    assert "actions" not in jobs["publish"]["permissions"]
     assert jobs["publish"]["environment"]["name"] == "pypi"
     assert jobs["publish"]["steps"][-1]["uses"] == "pypa/gh-action-pypi-publish@release/v1"
 

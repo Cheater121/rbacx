@@ -68,8 +68,12 @@ the built wheel and running smoke tests in a clean environment.
 ## Publishing through GitHub Releases
 
 Publish a GitHub Release on a tag matching the version in `pyproject.toml`
-(`X.Y.Z` or `vX.Y.Z`). The `Release` workflow re-runs full CI, including live
-services, against the tagged commit, checks the artifact versions and uploads
-to PyPI via its existing Trusted Publisher. `workflow_dispatch` is a dry-run
-path for the build and cannot publish to PyPI. Never upload an unchecked
-local wheel to PyPI; see `docs/ci.md` for the release checklist.
+(`X.Y.Z` or `vX.Y.Z`). First merge the release commit to protected `main`
+and confirm that a complete CI **push** run has succeeded on that exact SHA,
+including Python 3.10–3.13, live services, zero skips and 100% coverage.
+The `Release` workflow verifies the successful GitHub Actions run and each
+mandatory job by exact SHA without reinstalling integration SDKs. It then
+checks artifact versions, installs the wheel in a clean minimal venv, and
+uploads via the existing PyPI Trusted Publisher. `workflow_dispatch` validates
+and builds but cannot publish. Never upload an unchecked local wheel to PyPI;
+see `docs/ci.md` for the release checklist.

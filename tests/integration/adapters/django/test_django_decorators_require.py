@@ -1,10 +1,12 @@
 import sys
 import types
 
+
 def _purge(mod_name: str):
     for k in list(sys.modules):
         if k == mod_name or k.startswith(mod_name + "."):
             sys.modules.pop(k, None)
+
 
 def _install_min_django(monkeypatch):
     # Create top-level 'django' package and 'django.http' submodule
@@ -16,9 +18,11 @@ def _install_min_django(monkeypatch):
 
     class HttpResponseForbidden:
         status_code = 403
+
         def __init__(self, body):
             self.content = body
             self.headers = {}
+
         def __setitem__(self, k, v):
             self.headers[k] = v
 
@@ -28,11 +32,13 @@ def _install_min_django(monkeypatch):
     sys.modules["django"] = django_pkg
     sys.modules["django.http"] = http_mod
 
+
 def test_django_decorator_allows(monkeypatch):
     _install_min_django(monkeypatch)
     _purge("rbacx.adapters.django.decorators")
-    import rbacx.adapters.django.decorators as deco
     import types as _types
+
+    import rbacx.adapters.django.decorators as deco
 
     def build_env(_req):
         return None, None, None, None
@@ -47,11 +53,13 @@ def test_django_decorator_allows(monkeypatch):
 
     assert view(object()) == "OK"
 
+
 def test_django_decorator_denies_forbidden(monkeypatch):
     _install_min_django(monkeypatch)
     _purge("rbacx.adapters.django.decorators")
-    import rbacx.adapters.django.decorators as deco
     import types as _types
+
+    import rbacx.adapters.django.decorators as deco
 
     def build_env(_req):
         return None, None, None, None

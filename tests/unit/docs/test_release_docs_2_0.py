@@ -24,6 +24,11 @@ def _python_blocks(path: str) -> list[str]:
 
 def test_release_metadata_documentation_and_links_agree():
     assert check_release_docs(ROOT) == []
+    assert re.search(
+        r"^## 2\.0\.0 — 2026-12-07$",
+        (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
 
 
 def test_missing_document_link_and_bad_python_are_reported(tmp_path: Path):

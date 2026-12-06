@@ -112,6 +112,11 @@ curl -i http://127.0.0.1:8004/health
 curl -i http://127.0.0.1:8004/docs/1
 ```
 
+**Lifecycle:** Litestar's `on_startup` / `on_shutdown` hooks are parameterless
+wrappers around `HotReloader.start()` / `.stop()`. Do not pass these methods
+directly as hooks: Litestar may supply its app instance in place of their
+optional `interval` / `timeout` arguments.
+
 **Endpoints**
 - `GET /health` → `{"ok": true}`
 - `GET /docs/{doc_id}` → returns a JSON object with `{"allowed": <bool>}` computed by the guard, see `get_doc` handler. The resource type is `"doc"`.

@@ -1,7 +1,8 @@
-
-import json
 import importlib
+import json
+
 import pytest
+
 
 def _pick_loader(mod):
     # Try a few common loader names
@@ -10,6 +11,7 @@ def _pick_loader(mod):
         if callable(func):
             return func
     return None
+
 
 def test_load_policy_from_file(tmp_path):
     mod = importlib.import_module("rbacx.policy.loader")

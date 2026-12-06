@@ -68,6 +68,12 @@ class HotReloader:
       - If source.etag() returns None, we will attempt to load() and let the source decide.
       - Guard.set_policy(policy) is called only after a successful load().
       - This class is thread-safe for concurrent check_and_reload() calls.
+      - By default, detected source I/O failures mark the Guard STALE and
+        immediately deny authorization. Explicitly set
+        ``on_source_error="keep_last_valid"`` to retain permits during an outage.
+        ``max_staleness=None`` disables the independent time-based freshness
+        deadline; production deployments using remote sources should set a
+        finite positive limit based on their revocation requirements.
 
     Parameters:
       initial_load:
@@ -94,7 +100,7 @@ class HotReloader:
         backoff_max: float = 30.0,
         jitter_ratio: float = 0.15,
         thread_daemon: bool = True,
-        on_source_error: str = "keep_last_valid",
+        on_source_error: str = "deny",
         max_staleness: float | None = None,
     ) -> None:
         if max_staleness is not None and (

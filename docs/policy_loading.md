@@ -89,8 +89,8 @@ from rbacx import HotReloader
 | `source` | Any `PolicySource` (File, HTTP, S3, custom, …). |
 | `initial_load: bool = False` | If `True`, **do not** prime the ETag so the first `check_and_reload()` loads the current policy. If `False` (default), the first check is a NO-OP only when an ETag is already known and unchanged; a fresh HTTP source still sends a GET. |
 | `poll_interval: float = 5.0` | Default polling interval (seconds) used by `start()`. |
-| `on_source_error: str = "keep_last_valid"` | Network, source availability, and transient I/O errors mark `Guard.policy_state` as `STALE`. The default explicitly keeps the last valid policy active; use `"deny"` to block new permits during an outage. This does **not** override the `INVALID` behavior on malformed policies. |
-| `max_staleness: float | None = None` | Optional maximum number of seconds since the last **successful upstream confirmation**. `None` preserves legacy behavior; a finite positive value makes authorization fail closed (`reason="stale_policy"`) when time runs out, even with `on_source_error="keep_last_valid"` or when no polling occurs. |
+| `on_source_error: str = "deny"` | **2.0.0 default:** detected network, availability and transient I/O errors mark `Guard.policy_state` as `STALE` and immediately deny (`reason="stale_policy"`). An explicit `"keep_last_valid"` permits using the last policy during such outages. Invalid policy data remains a separate `INVALID` state. |
+| `max_staleness: float | None = None` | Independent maximum number of seconds since the last **successful upstream confirmation**. `None` (unchanged default) does **not** impose a time-based cutoff if polling stops; a finite positive value denies (`reason="stale_policy"`) after expiry even with `on_source_error="keep_last_valid"` or when no polling occurs. |
 
 ### Methods
 
@@ -140,15 +140,18 @@ from rbacx import HotReloader
 3. Parse the source (optionally validating at the source when `validate_schema=True`). `Guard` **always validates on activation by default**, regardless of source configuration. `HTTPPolicySource` commits its own cache and ETag only after its configured source-level checks pass; `HotReloader.last_etag` advances only after successful activation on Guard. A response without ETag clears a previously cached HTTP validator.
 4. Apply the policy to `guard` **only after a successful changed load**.
 5. On invalid JSON/YAML, invalid schema, or invalid rules, the candidate is rejected and `Guard` transitions to `INVALID`. **By default, every access decision is `deny` with `reason="invalid_policy"`**, even though the last valid snapshot is retained in memory for diagnosis/recovery. The reloader records `last_error`, does not advance its last accepted ETag, and retries with backoff.
-6. On network/availability/I/O failure, the state is `STALE` rather than `INVALID`. By default the last valid policy continues to authorize, **explicitly** controlled by `on_source_error="keep_last_valid"`. For stronger availability-failure semantics set `on_source_error="deny"`; this yields `reason="stale_policy"`. Recover on a successful reload or confirmed unchanged ETag.
+6. On network/availability/I/O failure, the state is `STALE` rather than `INVALID`. **Since 2.0.0, the default `on_source_error="deny"` immediately denies** with `reason="stale_policy"`. The legacy behavior requires an explicit `on_source_error="keep_last_valid"`. If a source error occurs while already `INVALID`, the validation state is preserved, but deny-on-source-error still takes precedence over an explicit invalid-policy fallback. Recover on a successful reload or confirmed unchanged ETag.
 7. On a subsequent valid policy, the state returns to `ACTIVE` and authorization uses the new revision. An unchanged ETag will not silently clear `INVALID`; the candidate must be revalidated first.
 
 ### Bounding the age of remote policies
 
-By default, the reloader preserves its existing behavior: a transport outage
-with `on_source_error="keep_last_valid"` can continue to authorize until an
-operator intervenes. To bound that risk, explicitly set a positive,
-finite `max_staleness` in **seconds**:
+The new `on_source_error="deny"` default fails closed **only after a source
+error is detected by a reload check**. Without polling, the Guard cannot know
+that the upstream source has changed or become unreachable. The unchanged
+`max_staleness=None` default imposes no absolute age limit. For production
+remote policies, set a positive, finite `max_staleness` in **seconds** to
+bound the unconfirmed-policy lifetime even when polling stops. If you choose
+the old outage behavior, opt into `"keep_last_valid"` explicitly:
 
 ```python
 guard = Guard(initial_policy)

@@ -1,17 +1,22 @@
 import types
+
 import pytest
 
 flask = pytest.importorskip("flask", reason="Optional dep: Flask not installed")
 from flask import Flask
+
 import rbacx.adapters.flask as fl_mod
+
 
 def _build_env(_req):
     return None, None, None, None
+
 
 def _with_ctx(call):
     app = Flask(__name__)
     with app.app_context():
         return call()
+
 
 def test_flask_headers_reason_rule_policy_falsy_and_jsonify_present():
     class GuardDenied:

@@ -37,7 +37,7 @@ from rbacx.store import FilePolicySource
 reloader = HotReloader(
     Guard({}), FilePolicySource("policy.json"),
     initial_load=True, max_staleness=60.0,
-    on_source_error="deny",
+    # on_source_error="deny" is the default in 2.0.0
 )
 reloader.check_and_reload()
 status = reloader.diagnostics
@@ -99,8 +99,9 @@ groups:
 
 The `STALE` state also covers a transient source failure where
 `on_source_error="keep_last_valid"` still permits access *until*
-`max_staleness` expires. Alerting does not itself enforce authorization;
-configure `max_staleness` and/or `on_source_error="deny"` separately. The
+`max_staleness` expires. The default `on_source_error="deny"` denies detected
+outages immediately; alerting does not itself enforce authorization or detect
+stopped polling. Configure a finite `max_staleness` for remote policies. The
 collector observes Guard state even without fresh reload polls, but **the
 metrics endpoint must still be scraped**. Monitor target availability (`up`)
 separately. Counters restart with the process; compare them using `increase()`

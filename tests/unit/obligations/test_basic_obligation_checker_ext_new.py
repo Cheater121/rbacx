@@ -1,42 +1,51 @@
 import pytest
 
-from rbacx.core.obligations import BasicObligationChecker
 from rbacx.core.model import Context
+from rbacx.core.obligations import BasicObligationChecker
 
 
 def _dec(effect, obligations):
     return {"allowed": effect == "permit", "effect": effect, "obligations": obligations}
 
 
-@pytest.mark.parametrize("ctx_attrs, ok, ch", [
-    ({"mfa": True}, True, None),
-    ({"mfa": False}, False, "mfa"),
-    ({}, False, "mfa"),
-])
+@pytest.mark.parametrize(
+    "ctx_attrs, ok, ch",
+    [
+        ({"mfa": True}, True, None),
+        ({"mfa": False}, False, "mfa"),
+        ({}, False, "mfa"),
+    ],
+)
 def test_require_mfa(ctx_attrs, ok, ch):
     dec = _dec("permit", [{"on": "permit", "type": "require_mfa"}])
     res = BasicObligationChecker().check(dec, Context(attrs=ctx_attrs))
     assert res == (ok, ch)
 
 
-@pytest.mark.parametrize("ctx_level, min_level, ok, ch", [
-    (2, 1, True, None),
-    (1, 2, False, "step_up"),
-    (0, 1, False, "step_up"),
-])
+@pytest.mark.parametrize(
+    "ctx_level, min_level, ok, ch",
+    [
+        (2, 1, True, None),
+        (1, 2, False, "step_up"),
+        (0, 1, False, "step_up"),
+    ],
+)
 def test_require_level(ctx_level, min_level, ok, ch):
     dec = _dec("permit", [{"on": "permit", "type": "require_level", "attrs": {"min": min_level}}])
     res = BasicObligationChecker().check(dec, Context(attrs={"auth_level": ctx_level}))
     assert res == (ok, ch)
 
 
-@pytest.mark.parametrize("scheme, expect", [
-    ("Basic", "http_basic"),
-    ("Bearer", "http_bearer"),
-    ("Digest", "http_digest"),
-    ("Foo", "http_auth"),
-    (None, "http_auth"),
-])
+@pytest.mark.parametrize(
+    "scheme, expect",
+    [
+        ("Basic", "http_basic"),
+        ("Bearer", "http_bearer"),
+        ("Digest", "http_digest"),
+        ("Foo", "http_auth"),
+        (None, "http_auth"),
+    ],
+)
 def test_http_challenge(scheme, expect):
     attrs = {} if scheme is None else {"scheme": scheme}
     dec = _dec("deny", [{"on": "deny", "type": "http_challenge", "attrs": attrs}])
@@ -68,12 +77,17 @@ def test_require_captcha():
     assert (ok2, ch2) == (False, "captcha")
 
 
-@pytest.mark.parametrize("age, max_age, ok, ch", [
-    (10, 300, True, None),
-    (400, 300, False, "reauth"),
-])
+@pytest.mark.parametrize(
+    "age, max_age, ok, ch",
+    [
+        (10, 300, True, None),
+        (400, 300, False, "reauth"),
+    ],
+)
 def test_require_reauth(age, max_age, ok, ch):
-    dec = _dec("permit", [{"on": "permit", "type": "require_reauth", "attrs": {"max_age": max_age}}])
+    dec = _dec(
+        "permit", [{"on": "permit", "type": "require_reauth", "attrs": {"max_age": max_age}}]
+    )
     res = BasicObligationChecker().check(dec, Context(attrs={"reauth_age_seconds": age}))
     assert res == (ok, ch)
 

@@ -1,22 +1,30 @@
 # Upgrading from RBACX 1.x to 2.0.0
 
-> **Status:** release preparation. Version 2.0.0 is not published yet.
+> **Release:** RBACX 2.0.0 — 2026-12-07.
 > The primary change is deliberately stricter authorization: a malformed
 > policy or failed security check must not accidentally grant access.
 
 This is a **major security release**, not a drop-in behavioral equivalent of
 1.18.0. Public root imports (`Guard`, `Subject`, `Action`, `Resource`, `Context`,
-`Decision`, `HotReloader`, `load_policy`) remain available. Applications still
-need to test their policies, adapters, error handling and rollout procedures.
+`Decision`, `HotReloader`, `load_policy`) remain available. In a fresh Python
+process, `import rbacx` also exposes its documented root subpackages
+`rbacx.core`, `rbacx.adapters`, `rbacx.storage` and `rbacx.obligations`
+without importing optional framework SDKs (a 2.0.0 fix for a 1.x export
+inconsistency). Applications still need to test their policies, adapters,
+error handling and rollout procedures.
 
 ## Critical defaults changed in 2.0.0
 
 **These are breaking changes. Test them before upgrading production applications.**
+The new defaults are `Guard(strict_types=True)`,
+`HTTPPolicySource(block_private_ips=True)`, and
+`HotReloader(on_source_error="deny")`.
 
 | Setting | 1.x default | 2.0.0 default | Possible impact | Explicit legacy behavior |
 | --- | --- | --- | --- | --- |
 | `Guard(strict_types=...)` | `False` | **`True`** | ABAC rules that relied on `True == 1`, `1 == 1.0`, stringified resource attributes, or string/epoch request dates may now deny | `Guard(policy, strict_types=False)` |
 | `HTTPPolicySource(block_private_ips=...)` | `False` | **`True`** | Intranet, localhost, RFC1918, link-local, and internal DNS policy endpoints will be blocked; connection failures can make reloads stale | `HTTPPolicySource(url, block_private_ips=False)` **only for trusted private destinations** |
+| `HotReloader(on_source_error=...)` | `"keep_last_valid"` | **`"deny"`** | A detected network, filesystem, or storage outage now immediately blocks permits with `reason="stale_policy"`, even if the previous policy was valid | `HotReloader(guard, source, on_source_error="keep_last_valid")` **only with an accepted availability/revocation trade-off** |
 
 **Strict types:** normalize the data in `Subject`, `Resource`, and `Context` and
 use timezone-aware `datetime` objects for request time attributes. Timezone-
@@ -42,6 +50,23 @@ This opt-out disables the protected socket path; enforce trusted origin
 configuration, TLS, and egress controls separately. No `block_private_ips`
 setting protects against an attacker who controls your deployed policy itself.
 
+**Source outages fail closed:** `HotReloader` now defaults to
+`on_source_error="deny"`. When a reload check detects an unreachable source,
+`Guard.policy_state` becomes `STALE` and authorization denies immediately with
+`reason="stale_policy"`; a successful load or a verified unchanged ETag
+restores normal decisions. If availability must take precedence, explicitly
+set `on_source_error="keep_last_valid"` and understand that revoked rights may
+continue to work during an outage. Invalid-policy handling (`INVALID`) is
+controlled separately by `Guard`. When a detected source error occurs while
+already `INVALID`, the validation state remains for diagnosis, but the
+source-error denial still takes precedence over an explicit
+`on_invalid_policy="keep_last_valid"` opt-in.
+
+`max_staleness=None` is **unchanged**: it adds no elapsed-time cutoff if a
+background poller stops or no further reload checks occur. For production
+**remote policies**, configure a finite positive `max_staleness` appropriate
+to the maximum acceptable revocation delay, and monitor reload health.
+
 ## Upgrade checklist
 
 1. **Validate every policy** with `rbacx validate` and `rbacx lint`. Do not test
@@ -57,8 +82,10 @@ setting protects against an attacker who controls your deployed policy itself.
    mode explicitly, but **does not** undo the other 2.0 security fixes.
 3. **Review policy loading.** An invalid Guard startup policy raises
    `PolicyValidationError`. A rejected replacement sets `policy_state="INVALID"`
-   and blocks permits by default. Choose an explicit recovery policy, and
-   distinguish malformed sources (`INVALID`) from availability failures (`STALE`).
+   and blocks permits by default. **A detected source outage also denies by
+   default** (`STALE`, `reason="stale_policy"`). If you explicitly need the
+   old outage behavior, opt into `on_source_error="keep_last_valid"` and
+   document the revocation risk; keep the two recovery mechanisms separate.
 4. **Update integrations.** Replace in-place policy mutations with
    `guard.set_policy(new_policy)`. For injection-only ASGI middleware specify
    `mode="inject"`; `mode="enforce"` requires a callable `build_env`.
@@ -68,10 +95,13 @@ setting protects against an attacker who controls your deployed policy itself.
 6. **Review cache/revocation consistency.** ReBAC cross-request decision caching
    requires a truly shared, authoritative ACL revision. Without a revision
    callback it remains disabled; missing or changing revisions deny access.
+   For local ReBAC, test large relationship graphs against the new
+   `max_fanout` and `max_queue` traversal budgets; exceeding either denies.
 7. **Choose source protections deliberately.** HTTP `block_private_ips=True`
-   is now the default; private/intranet sources need an explicit, reviewed
-   `block_private_ips=False`. Remote-policy `max_staleness=None` remains
-   the default; configure a maximum age based on revocation requirements.
+   and reloader `on_source_error="deny"` are now the defaults; private/intranet
+   sources need an explicit, reviewed `block_private_ips=False`.
+   Remote-policy `max_staleness=None` is unchanged; configure a maximum age
+   based on revocation requirements, including silent polling failures.
 8. **Run integration tests** for all applications that consume RBACX, monitor
    deny rates/reload state, and plan rollback of the *application and its
    policy files together*. Do not use a stale policy file to paper over errors.
@@ -91,6 +121,9 @@ setting protects against an attacker who controls your deployed policy itself.
 | Mutating a passed policy dictionary could modify a running Guard | Guard uses defensive snapshots | Publish changes with `guard.set_policy()` |
 | ASGI middleware with missing environment builder could act as injection-only | Enforce mode rejects invalid configuration | Supply `build_env` or choose explicit `mode="inject"` |
 | ReBAC inherited edge caveats could be skipped | Every traversed caveated edge must pass | Check caveat registry and data consistency |
+| Large local ReBAC traversals could proceed without explicit fanout/queue limits | New `max_fanout` and `max_queue` budgets fail closed on exhaustion | Test realistic relationship graphs and tune limits to expected workload |
+| Starlette denial response could expose internal policy reasons | Default denial body is generic (`{"detail": "Forbidden"}`); reason headers are opt-in | Do not parse internal reasons from denial bodies; use trusted diagnostics instead |
+| Unserializable environment or invalid audit redactions could leak raw request data | Audit redaction/serialization errors fail safely and do not fall back to raw environment | Review custom audit sinks and redaction paths, and test the resulting event shape |
 
 ## Policy validation and recovery
 
@@ -127,9 +160,11 @@ valid authorization behavior after an invalid update; this trades fail-closed
 revocation safety for availability. Evaluate this decision with your threat
 model rather than applying it as a blanket compatibility workaround.
 
-`HotReloader(on_source_error="keep_last_valid")` is a **separate** option for
-network or storage outages. `max_staleness` overrides indefinite fallback once
-the upstream revision has not been successfully confirmed for too long.
+`HotReloader(on_source_error="deny")` is **now the default** for detected
+network or storage outages, independently of invalid policy handling. Restore
+legacy availability behavior only with an explicit
+`on_source_error="keep_last_valid"` opt-in. `max_staleness` additionally
+bounds an unconfirmed upstream revision, including when polling silently stops.
 Consult [policy loading](policy_loading.md) and [security](security.md).
 
 ## Deny obligations and challenges
@@ -144,6 +179,22 @@ if not result.allowed:
 Do not assume that every deny is an authentication failure. If mapping to HTTP,
 consider `401` only when your application has a genuine authentication flow.
 See [obligations](obligations.md) and [HTTP mapping](http_mapping.md).
+
+## Adapter and audit-log migration notes
+
+- **Starlette:** denial responses no longer include internal policy reasons in
+  their JSON body. If you previously used those reasons in an application,
+  consume trusted decision diagnostics instead. The optional
+  `X-RBACX-Reason` header is not suitable for public production endpoints.
+  Async guards use async evaluation where available, with legacy synchronous
+  guards offloaded to avoid blocking the event loop.
+- **ASGI:** injection-only middleware requires `mode="inject"`; enforce mode
+  requires a callable `build_env` and does not secure WebSocket scopes.
+- **Audit logging:** test custom redaction paths and log serializers against
+  malformed or non-JSON-serializable request data. The logger now fails safely
+  instead of exposing an unredacted environment when these operations fail.
+
+See [web adapters](web_adapters.md) and [security](security.md).
 
 ## HTTP policy-source SSRF and source freshness
 
@@ -176,14 +227,16 @@ reloader = HotReloader(
     source,
     initial_load=True,
     poll_interval=5,
-    max_staleness=60,
-    on_source_error="keep_last_valid",
+    max_staleness=60,  # recommended production limit, choose for your threat model
+    # on_source_error="deny" is the new default (detected outages deny immediately)
 )
 reloader.check_and_reload()
 ```
 
 The time limit starts with an initial grace period and is only renewed after a
-successful source confirmation. Source errors cannot extend it. See
+successful source confirmation. Source errors cannot extend it. For the
+previous outage behavior, explicitly pass `on_source_error="keep_last_valid"`;
+this will still deny after `max_staleness` expires. See
 [reload monitoring](observability_stack.md).
 
 ## Decision caches and ReBAC
@@ -198,6 +251,11 @@ successful source confirmation. Source errors cannot extend it. See
   use snapshot-consistent backend checks when strict linearizability is needed.
 - Without `acl_revision`, `Guard` bypasses cross-request decision caching when
   a relationship checker is attached. This is the safe default.
+- `LocalRelationshipChecker` now limits graph expansion with
+  `max_fanout=1000` and `max_queue=10000` by default, in addition to its
+  existing depth/node/time budgets. If your relationship graphs are larger,
+  adjust the limits based on measured workloads; budget exhaustion denies
+  rather than returning an incomplete authorization grant.
 
 See [caching](caching.md) and [ReBAC](rebac/index.md).
 

@@ -1,10 +1,15 @@
 
 # Security
 
-- **RBACX 2.0.0 secure defaults:** `Guard(strict_types=True)` and
-  `HTTPPolicySource(block_private_ips=True)` are now the defaults. This is a
-  deliberate breaking change from 1.x. Intranet HTTP policy sources require
-  an explicit opt-out. See the [1.x to 2.0 migration guide](migration_1_to_2.md#critical-defaults-changed-in-200).
+- **RBACX 2.0.0 secure defaults (three breaking changes):**
+  `Guard(strict_types=True)`, `HTTPPolicySource(block_private_ips=True)` and
+  `HotReloader(on_source_error="deny")` are now the defaults. Legacy type
+  comparisons can stop matching; private/intranet HTTP policy sources are
+  blocked without an explicit trusted-source opt-out; a detected policy-source
+  outage now immediately denies access (`reason="stale_policy"`).
+  `HotReloader(max_staleness=None)` is **unchanged** and does not detect a
+  silently stopped poller: configure a finite limit for production remote
+  policies. See the [1.x to 2.0 migration guide](migration_1_to_2.md#critical-defaults-changed-in-200).
 
 - **AI policy prompts:** OpenAPI descriptions, operation IDs,
   extensions, examples and titles are excluded from generation input. The
@@ -151,18 +156,21 @@ explicit recovery attempt; cached permits cannot override `INVALID`.
 
 `on_invalid_policy="keep_last_valid"` opts out of this fail-closed policy for
 operators who knowingly accept delayed revocation. A *transport* outage is
-different: HotReloader marks `STALE` and defaults to
-`on_source_error="keep_last_valid"`, or `"deny"` if requested. This is a
-separate, documented availability policy. To prevent indefinite use of
-unverified privileges, configure `HotReloader(max_staleness=seconds)` with a
+different: HotReloader marks `STALE` and **defaults to
+`on_source_error="deny"` in 2.0.0** (immediate `stale_policy` denial once the
+outage is detected). For legacy availability semantics, explicitly use
+`on_source_error="keep_last_valid"`. This is a separate, documented policy.
+To prevent indefinite use of unverified privileges, configure `HotReloader(max_staleness=seconds)` with a
 positive, finite limit. This causes `reason="stale_policy"` at the freshness
 deadline **even if a network outage is still within backoff, no polling is
 running, or a stale permit was cached**. The limit starts at reloader creation
 and is renewed only on successful upstream validation or confirmation of an
 unchanged ETag, not on failure or a local policy replacement. Applications
 must monitor `INVALID` and `STALE` via `policy_state` / `policy_error` and the
-expiry log event. Without `max_staleness`, the legacy unlimited outage grace
-period remains available by explicit choice.
+expiry log event. `max_staleness=None` remains the default, so an undetected
+outage or stopped poller imposes no automatic time limit. For production
+remote policies, a finite freshness limit is recommended. An unlimited outage
+grace period requires explicitly choosing `on_source_error="keep_last_valid"`.
 
 
 ### AI policy semantic acceptance tests
@@ -196,8 +204,8 @@ Use `HotReloader(max_staleness=...)` for fail-closed freshness enforcement and
 check `reloader.diagnostics.policy_state` in a health endpoint. `STALE` may
 mean a temporary transport error even if the configured grace period still
 allows last-known-good decisions; it is **not** equivalent to a deny unless
-`on_source_error="deny"` or the freshness deadline has expired. Invalid
-policies stay `INVALID` until a valid policy is installed. See
+`on_source_error="deny"` (now the default) or the freshness deadline has
+expired. Invalid policies stay `INVALID` until a valid policy is installed. See
 [`observability_stack.md`](observability_stack.md) for a Prometheus collector
 and alert examples. Do not expose `last_error` (which is an exception object)
 or `last_etag` from external health endpoints; the `diagnostics` snapshot

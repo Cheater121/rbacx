@@ -24,14 +24,17 @@ Universal **RBAC/ABAC/ReBAC** policy engine for Python with a clean core, policy
 - Types & lint: mypy-friendly core, Ruff-ready
 - AI Policy Authoring (`rbacx[ai]`): generate, refine, and explain policies using any OpenAI-compatible LLM
 
-> **RBACX 2.0.0 migration:** `Guard` now defaults to `strict_types=True`,
-> and `HTTPPolicySource` defaults to `block_private_ips=True` (SSRF protection).
-> Both are breaking changes; review the [1.x → 2.0 migration guide](docs/migration_1_to_2.md#critical-defaults-changed-in-200)
-> before deploying, particularly for intranet policy stores.
+> **RBACX 2.0.0 migration — three breaking defaults:**
+> `Guard(strict_types=True)`, `HTTPPolicySource(block_private_ips=True)`
+> (SSRF protection) and `HotReloader(on_source_error="deny")` (detected policy
+> source outages now deny access). `HotReloader(max_staleness=None)` is
+> unchanged; a finite limit is recommended for production remote policies.
+> Review the [1.x → 2.0 migration guide](docs/migration_1_to_2.md#critical-defaults-changed-in-200)
+> before deploying, particularly with intranet policy stores or remote hot reload.
 
 ## Installation
 
-**Next major release: 2.0.0 (not yet published).** Security behavior is stricter
+**RBACX 2.0.0 — 2026-12-07.** Security behavior is stricter
 than 1.x: `Guard(policy)` now defaults to `strict_types=True` (use an explicit
 `strict_types=False` only for intentional legacy behavior). Read the
 [migration guide](docs/migration_1_to_2.md) before upgrading.
@@ -202,8 +205,11 @@ print(guard.evaluate_sync(
 
 ## Packaging
 - We ship `py.typed` so type checkers pick up annotations.
-- Publishing is automated: a GitHub Release triggers full CI on its tag and,
-  after successful checks, builds and uploads the package via PyPI Trusted Publishing.
+- Publishing is automated: a GitHub Release verifies that complete CI (Python
+  3.10–3.13, live integrations and 100% measured coverage) has passed on the
+  **exact tagged commit** from `main`. It does not reinstall all optional SDKs
+  at release time; it builds and smoke-tests a minimal wheel before uploading
+  via PyPI Trusted Publishing.
 - Before tagging, run `python -m build` and `python scripts/check_dist_artifacts.py dist`;
   the release workflow also verifies the tag matches the artifact version.
 

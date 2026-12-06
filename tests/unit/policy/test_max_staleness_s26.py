@@ -86,7 +86,14 @@ def test_deadline_is_enforced_at_decision_time_without_polling(fake_clock, caplo
 def test_failed_refresh_keeps_prior_deadline_not_extend_it(fake_clock):
     g = Guard(permit_policy())
     src = Source()
-    r = HotReloader(g, src, initial_load=True, max_staleness=10, jitter_ratio=0)
+    r = HotReloader(
+        g,
+        src,
+        initial_load=True,
+        max_staleness=10,
+        on_source_error="keep_last_valid",
+        jitter_ratio=0,
+    )
     assert r.check_and_reload()
     fake_clock[0] = 106.0
     src.error = ConnectionError("temporarily offline")

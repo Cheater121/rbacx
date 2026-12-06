@@ -281,12 +281,19 @@ class Guard:
     def mark_source_unavailable(self, error: Exception, *, deny: bool = False) -> None:
         """Mark transport/source failure separately from an invalid policy."""
         with self._policy_lock:
-            if self._policy_state != "INVALID":
-                self._policy_state = "STALE"
-                self._policy_error = error
-                self._deny_when_stale = deny
+            if self._policy_state == "INVALID":
+                # Preserve the validation failure for diagnostics, but a
+                # subsequent transport error must still honor deny-on-error
+                # even if invalid-policy fallback was explicitly enabled.
                 if deny:
+                    self._deny_when_stale = True
                     self.clear_cache()
+                return
+            self._policy_state = "STALE"
+            self._policy_error = error
+            self._deny_when_stale = deny
+            if deny:
+                self.clear_cache()
 
     def mark_source_available(self) -> None:
         """Confirm upstream freshness and recover from a transient source error."""
@@ -306,7 +313,7 @@ class Guard:
                 return "invalid_policy"
             # Even explicit keep_last_valid cannot extend an expired grace
             # period; expiry must also override cached permit decisions.
-            if expired or (self._policy_state == "STALE" and self._deny_when_stale):
+            if expired or self._deny_when_stale:
                 return "stale_policy"
         return None
 

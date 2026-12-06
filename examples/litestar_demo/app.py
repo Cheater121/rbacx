@@ -36,6 +36,15 @@ guard = Guard(json.loads(policy_path.read_text(encoding="utf-8")))
 reloader = HotReloader(guard, FilePolicySource(str(policy_path)), poll_interval=0.5)
 
 
+def start_policy_reloader() -> None:
+    """Litestar lifecycle hooks must not expose HotReloader's optional arguments."""
+    reloader.start()
+
+
+def stop_policy_reloader() -> None:
+    reloader.stop()
+
+
 def current_subject() -> Subject:
     return Subject(id="u1", roles=["user"], attrs={})
 
@@ -73,8 +82,8 @@ app = Litestar(
         # The handler checks access itself; middleware only injects the Guard.
         DefineMiddleware(RbacxMiddleware, guard=guard, mode="inject"),
     ],
-    on_startup=[reloader.start],
-    on_shutdown=[reloader.stop],
+    on_startup=[start_policy_reloader],
+    on_shutdown=[stop_policy_reloader],
 )
 
 # Run: uvicorn examples.litestar_demo.app:app --reload --log-config examples/logging/uvicorn_logging_json.yml

@@ -11,16 +11,40 @@ permissions:
 
 jobs:
   verify:
-    # The published release tag is the checkout ref for every called CI job.
-    uses: ./.github/workflows/ci.yml
+    runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
+    outputs:
+      commit_sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Resolve checked-out release commit SHA
+        id: commit
+        shell: bash
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Require prior complete CI success for exact release SHA
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RBACX_REPOSITORY: ${{ github.repository }}
+          RBACX_COMMIT_SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          python scripts/check_release_ci.py \
+            --repository "$RBACX_REPOSITORY" --sha "$RBACX_COMMIT_SHA"
 
   build:
     needs: verify
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          # Never build from a different branch/tag than the verified commit.
+          ref: ${{ needs.verify.outputs.commit_sha }}
 
       - uses: actions/setup-python@v6
         with:
@@ -34,6 +58,13 @@ jobs:
           python -m build
           twine check dist/*
           python scripts/check_dist_artifacts.py dist
+
+      - name: Smoke-test wheel without optional SDKs
+        run: |
+          python -m venv .venv-release-smoke
+          .venv-release-smoke/bin/python -m pip install dist/*.whl
+          .venv-release-smoke/bin/python -m pip check
+          .venv-release-smoke/bin/python scripts/check_minimal_install.py
 
       - name: Require release tag to match distribution version
         if: github.event_name == 'release'

@@ -3,7 +3,14 @@
 RBACX tests are run on Python 3.10, 3.11, 3.12, and 3.13. Every CI matrix job
 installs the full test environment, including **all optional integrations**
 (Flask, Django/DRF, FastAPI, Litestar, OpenFGA, SpiceDB, OpenAI, etc.).
-A successful run requires:
+An independent `minimal-install` CI job builds a wheel, creates a **fresh**
+virtualenv, installs only that wheel plus its **base runtime requirements**
+(`jsonschema` and its transitive dependencies), runs `pip check`, and checks
+root imports, authorization allow/deny, and 2.0.0 HotReloader defaults.
+It explicitly rejects installation or eager import of optional frameworks and
+SDKs. This job never runs Mypy or full Pytest: those require dev/test extras.
+
+A successful **full CI workflow run** requires:
 
 1. `ruff check src`, `mypy src` and the release documentation audit to pass.
 2. The **entire** test suite to pass; **zero skipped or xfailed tests** are allowed.
@@ -170,47 +177,89 @@ rejects directories with multiple wheels or sdists, which can hide stale
 releases. It validates artifacts, not installation in a separate interpreter;
 add a clean-wheel installation smoke test before final PyPI publication.
 
-## GitHub Release → PyPI: mandatory verification gate
+## GitHub Release → PyPI: reuse verified full CI for the exact SHA
 
-`.github/workflows/release.yml` still publishes to PyPI automatically when a
-GitHub Release is **published**. Before building a distributable, it now calls
-`.github/workflows/ci.yml` as a reusable workflow. This re-runs both mandatory
-CI jobs on the **release tag's commit**: the Python 3.10–3.13 matrix (Ruff,
-Mypy, all tests, zero skips/xfail, 100% measured statement+branch coverage)
-and the real Redis/OpenFGA/SpiceDB/S3 integration suite. A failing job blocks
-build and upload. This does **not** rely on a passing CI run from a different
-commit or event.
+`.github/workflows/release.yml` still publishes to PyPI on GitHub Release
+**published** events. It no longer calls the full, dependency-heavy matrix
+again during publication. Instead its **verify** job checks out the release
+tag, resolves the **actual commit SHA** (`git rev-parse HEAD`) and calls
+`scripts/check_release_ci.py` with the repository and SHA. A read-only
+`GITHUB_TOKEN` (`actions: read`, `contents: read`) queries GitHub's Actions API.
 
-After CI passes, the build step verifies wheel/sdist contents, then checks the
-GitHub Release tag against the distribution version (`1.2.3` and `v1.2.3`
-are both accepted). An incorrect tag blocks publication; a version is not
-silently inferred from the tag. A manual `workflow_dispatch` runs verification
-and packaging but **never** the PyPI publish job. Publishing retains the
-`pypi` environment and OIDC Trusted Publisher identity; only the publish job
-has `id-token: write`.
+The release is **blocked** unless the latest matching CI run is `completed`
+and `success`, and has **all** of these properties:
 
-To release: commit/test all changes, update the version and CHANGELOG, tag the
-same commit with the corresponding version, then publish the GitHub Release.
-Avoid publishing a release from an old commit. No local `twine upload` is
-needed. The PyPI Trusted Publisher settings must continue to reference
-`.github/workflows/release.yml` and the `pypi` environment. To validate tag
-matching locally:
+- exact checked-out commit SHA (never a different tag/branch/head SHA);
+- `push` event on `main` in the same repository (PR and fork CI do not count);
+- `.github/workflows/ci.yml` as the workflow (not a different workflow);
+- all six mandatory jobs present and successful, verified via GitHub's Jobs API:
+  the 3.10–3.13 matrix, `live-integrations`, and `minimal-install`.
+
+CI includes the complete Python 3.10–3.13 matrix (Ruff, Mypy, full tests,
+zero skips/xfail, 100% measured statement+branch coverage), live integration
+checks, and the isolated minimal wheel installation. **Every CI job must
+succeed for the workflow run to be successful.** A running/failed/cancelled
+latest CI, skipped/incomplete job, missing run, unavailable API, or missing
+token blocks the release.
+The verification does not treat an independent coverage-badge job as a proxy
+for CI. A successful PR run does **not** substitute for a `main` push.
+
+Once verified, the build job checks out the **same commit SHA**, builds wheel
+and sdist, validates both using `twine` and `check_dist_artifacts.py`, then
+installs the built wheel **without extras** into another fresh venv and runs
+`pip check` + `check_minimal_install.py`. For actual releases, the tag must
+match the distribution version (`2.0.0` or `v2.0.0`), otherwise publication is
+blocked. Manual `workflow_dispatch` performs these checks and packaging but
+**never publishes**. The PyPI job downloads only those verified artifacts
+and retains the existing `pypi` environment and OIDC Trusted Publisher.
+
+**Required GitHub setup:** protect `main`; require the full Python CI matrix,
+`live-integrations`, and `minimal-install` jobs for merging. Keep GitHub Actions
+workflow changes reviewed. `main` must have a successful **push** CI run for
+the exact tagged SHA before publishing a GitHub Release. If CI has not yet
+finished, wait for it to finish successfully and rerun the Release workflow.
+If the release tag points to an old commit, the gate can still recognize an
+older matching successful push CI; the maintainer must choose the intended
+commit and avoid releasing obsolete code. GitHub API read access to workflow
+runs must be enabled. The preflight makes no third-party SDK installation
+requests; the wheel's base runtime dependencies and packaging tools still
+require access to package sources unless cached.
+
+Local full check (dev/test extras installed):
+
+```bash
+ruff check src
+mypy src
+coverage erase
+coverage run -m pytest -q -o xfail_strict=true --junitxml=test-results.xml
+python scripts/check_test_results.py test-results.xml
+coverage report --show-missing --fail-under=100
+```
+
+Local release-artifact smoke (no SDK extras inside the fresh virtualenv):
 
 ```bash
 python -m build
-python scripts/check_dist_artifacts.py dist --release-tag vX.Y.Z
+python scripts/check_dist_artifacts.py dist --release-tag v2.0.0
+python -m venv .venv-smoke
+.venv-smoke/bin/python -m pip install dist/*.whl
+.venv-smoke/bin/python -m pip check
+.venv-smoke/bin/python scripts/check_minimal_install.py
 ```
 
-This gate protects only the GitHub Actions path. Maintainers should also
-protect the default branch and require review for release workflow changes.
+On Windows use `.venv-smoke\Scripts\python` instead of `.venv-smoke/bin/python`
+and provide the wheel's actual filename instead of the shell glob.
 
 ## Documentation and version gate (2.0.0)
 
 `python scripts/check_release_docs.py` is an explicit CI gate. It checks that
-`pyproject.toml`, the source-tree version fallback, and the unreleased CHANGELOG
+`pyproject.toml`, the source-tree version fallback, and the dated CHANGELOG
 section agree, and that all documentation Markdown links/anchors resolve and
-Python snippets have valid syntax. Runnable quickstart examples are also
-executed by `tests/unit/docs/test_release_docs_2_0.py`.
+Python snippets have valid syntax. The audit also verifies that the README,
+security overview, 2.0 migration guide, and CHANGELOG upgrade checklist all
+name the three security-related default changes (`strict_types=True`,
+`block_private_ips=True`, and `on_source_error="deny"`). Runnable quickstart
+examples are also executed by `tests/unit/docs/test_release_docs_2_0.py`.
 
 This is a static/local audit, not a proof of semantic correctness of every
 external framework snippet or a replacement for MkDocs building. Documentation

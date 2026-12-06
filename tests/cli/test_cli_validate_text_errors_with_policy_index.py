@@ -1,14 +1,19 @@
-
 import json
 import types
+
 from rbacx import cli
+
 
 def test_cmd_validate_text_errors_with_policy_index(tmp_path, capsys):
     # policy set: first ok, second invalid (actions empty)
     ps = {
         "policies": [
             {"rules": []},
-            {"rules": [{"id":"r","effect":"permit","actions": [], "resource":{"type":"doc"}}]}
+            {
+                "rules": [
+                    {"id": "r", "effect": "permit", "actions": [], "resource": {"type": "doc"}}
+                ]
+            },
         ]
     }
     p = tmp_path / "ps.json"

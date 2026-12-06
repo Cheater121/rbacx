@@ -1,5 +1,5 @@
-
 from rbacx.core.policyset import decide as decide_ps
+
 
 def env(action="read", rtype="doc", rid="1", attrs=None):
     return {
@@ -9,8 +9,19 @@ def env(action="read", rtype="doc", rid="1", attrs=None):
         "context": {},
     }
 
+
 def pol(effect, rid="1"):
-    return {"rules": [{"id": f"r{rid}{effect[0]}", "actions": ["read"], "effect": effect, "resource": {"type": "doc", "id": rid}}]}
+    return {
+        "rules": [
+            {
+                "id": f"r{rid}{effect[0]}",
+                "actions": ["read"],
+                "effect": effect,
+                "resource": {"type": "doc", "id": rid},
+            }
+        ]
+    }
+
 
 def test_policyset_deny_overrides_and_permit_overrides_and_first_applicable():
     ps = {"algorithm": "deny-overrides", "policies": [pol("permit", "1"), pol("deny", "1")]}

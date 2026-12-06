@@ -80,7 +80,16 @@ def test_async_django_example_uses_public_coroutine_marker():
         return request.demo_role
 
     instance = middleware_cls(dummy_response)
-    assert inspect.iscoroutinefunction(instance)
+    # Python 3.10/3.11's inspect.iscoroutinefunction() does not recognize
+    # the marker used by Django/asgiref for async callable instances.
+    try:
+        from asgiref.sync import iscoroutinefunction
+    except ImportError:
+        # On Python 3.12+, the stdlib marker works without the optional Django extra.
+        iscoroutinefunction = inspect.iscoroutinefunction
+
+    assert inspect.iscoroutinefunction(instance.__call__)
+    assert iscoroutinefunction(instance)
     import asyncio
 
     req = SimpleNamespace(headers={"X-Role": "admin"}, META={})
@@ -189,6 +198,56 @@ def test_ai_demo_requires_key_before_making_network_request(monkeypatch):
     assert "RBACX_AI_API_KEY" in result.stderr
 
 
+def test_litestar_demo_lifecycle_callbacks_are_zero_argument():
+    # Use a minimal framework stand-in, so this contract is checked even when
+    # the optional Litestar SDK is not installed in the current environment.
+    code = """
+import inspect
+import sys
+import types
+
+litestar = types.ModuleType('litestar')
+litestar.get = lambda *args, **kwargs: lambda func: func
+
+class Litestar:
+    def __init__(self, **kwargs):
+        self.on_startup = kwargs['on_startup']
+        self.on_shutdown = kwargs['on_shutdown']
+
+litestar.Litestar = Litestar
+sys.modules['litestar'] = litestar
+
+di = types.ModuleType('litestar.di')
+di.Provide = lambda func, **kwargs: func
+sys.modules['litestar.di'] = di
+
+middleware = types.ModuleType('litestar.middleware')
+middleware.DefineMiddleware = lambda *args, **kwargs: None
+sys.modules['litestar.middleware'] = middleware
+
+from examples.litestar_demo.app import app, reloader
+
+assert len(app.on_startup) == 1
+assert len(app.on_shutdown) == 1
+for callback in [*app.on_startup, *app.on_shutdown]:
+    assert not inspect.signature(callback).parameters
+
+app.on_startup[0]()
+assert reloader.diagnostics.polling
+app.on_shutdown[0]()
+assert not reloader.diagnostics.polling
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_litestar_demo_health_registered_and_asgi_mode_inject():
     try:
         distribution("litestar")
@@ -197,10 +256,12 @@ def test_litestar_demo_health_registered_and_asgi_mode_inject():
 
     code = """
 from litestar.testing import TestClient
-from examples.litestar_demo.app import app
+from examples.litestar_demo.app import app, reloader
 with TestClient(app=app) as client:
+    assert reloader.diagnostics.polling  # lifespan startup actually started the worker
     assert client.get('/health').status_code == 200
     assert client.get('/health').json() == {'ok': True}
+assert not reloader.diagnostics.polling  # lifespan shutdown stopped the worker
 """
     result = subprocess.run(
         [sys.executable, "-c", code],

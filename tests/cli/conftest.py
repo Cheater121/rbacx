@@ -1,10 +1,12 @@
-
 import importlib.util
+
 import pytest
+
 
 def _has_module(modname: str) -> bool:
     """Return True if the given module can be imported (present on sys.path)."""
     return importlib.util.find_spec(modname) is not None
+
 
 def pytest_collection_modifyitems(config, items):
     """Dynamically skip tests that require optional dependencies.
@@ -21,8 +23,12 @@ def pytest_collection_modifyitems(config, items):
     if not (missing_jsonschema or missing_yaml):
         return
 
-    skip_validate = pytest.mark.skip(reason="optional dependency 'jsonschema' not installed; skipping schema-validation tests")
-    skip_yaml = pytest.mark.skip(reason="optional dependency 'PyYAML' not installed; skipping YAML-related tests")
+    skip_validate = pytest.mark.skip(
+        reason="optional dependency 'jsonschema' not installed; skipping schema-validation tests"
+    )
+    skip_yaml = pytest.mark.skip(
+        reason="optional dependency 'PyYAML' not installed; skipping YAML-related tests"
+    )
 
     for item in items:
         nid = item.nodeid  # full path::test_name
@@ -33,7 +39,9 @@ def pytest_collection_modifyitems(config, items):
                 item.add_marker(skip_validate)
 
             # Known 'check' test which invokes validation internally.
-            if nid.endswith("test_cli_check_and_strict.py::test_main_returns_code_instead_of_exiting"):
+            if nid.endswith(
+                "test_cli_check_and_strict.py::test_main_returns_code_instead_of_exiting"
+            ):
                 item.add_marker(skip_validate)
 
         if missing_yaml:

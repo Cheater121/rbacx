@@ -65,6 +65,37 @@ def _check_markdown(path: Path) -> list[str]:
     return failures
 
 
+SECURE_DEFAULTS = (
+    "strict_types=True",
+    "block_private_ips=True",
+    'on_source_error="deny"',
+)
+
+
+def _check_secure_defaults(root: Path) -> list[str]:
+    """Keep every upgrade-facing summary aligned with the three breaking defaults."""
+    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    upgrade = changelog.partition("### Upgrade checklist")[2].partition("## 1.18.0")[0]
+    sections = {
+        "CHANGELOG.md upgrade checklist": upgrade,
+        "README.md migration notice": (root / "README.md")
+        .read_text(encoding="utf-8")
+        .split("## Installation", 1)[0],
+        "docs/security.md security summary": (root / "docs/security.md")
+        .read_text(encoding="utf-8")
+        .split("- **AI policy prompts:**", 1)[0],
+        "docs/migration_1_to_2.md default table": (root / "docs/migration_1_to_2.md")
+        .read_text(encoding="utf-8")
+        .split("**Strict types:**", 1)[0],
+    }
+    failures: list[str] = []
+    for name, section in sections.items():
+        for default in SECURE_DEFAULTS:
+            if default not in section:
+                failures.append(f"{name}: missing 2.0.0 secure default {default}")
+    return failures
+
+
 def check_release_docs(root: Path = ROOT) -> list[str]:
     failures: list[str] = []
     metadata = (root / "pyproject.toml").read_text(encoding="utf-8")
@@ -72,9 +103,12 @@ def check_release_docs(root: Path = ROOT) -> list[str]:
     if match is None:
         return ["pyproject.toml: expected a literal project version"]
     version = match.group(1)
+    failures.extend(_check_secure_defaults(root))
     changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
-    if f"## {version} — Unreleased" not in changelog:
-        failures.append(f"CHANGELOG.md: missing unreleased {version} section")
+    if not re.search(
+        rf"^## {re.escape(version)} — \d{{4}}-\d{{2}}-\d{{2}}$", changelog, re.MULTILINE
+    ):
+        failures.append(f"CHANGELOG.md: missing dated {version} release section")
     if "## 1.18.0" not in changelog:
         failures.append("CHANGELOG.md: missing previously released history")
     if re.search(r"\bS\d\d\b", changelog.split("## 1.18.0", 1)[0]):
