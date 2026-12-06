@@ -171,7 +171,10 @@ decisions are still computed correctly, just without the cache speedup.
 
 - Serialisation uses `json` (not `pickle`) — safe and auditable.
 - `clear()` uses `SCAN` with a prefix glob — never `FLUSHDB`.  Safe to call on
-  a shared Redis instance.
+  a shared Redis instance **only when independent cache prefixes do not
+  overlap**. For example, use `rbacx:team-a:` and `rbacx:team-b:` as siblings;
+  **do not** use `rbacx:` and `rbacx:team-b:` for independent caches, because
+  clearing `rbacx:*` also deletes keys under `rbacx:team-b:*`.
 - `redis-py` clients are thread-safe by default; no additional locking is
   needed.
 - Works with `redis.Redis`, `redis.cluster.RedisCluster`, and any compatible

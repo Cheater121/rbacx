@@ -1,7 +1,7 @@
 import logging
 import uuid
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any
 
 try:
     import httpx  # optional dependency, install via extra: rbacx[rebac-openfga]
@@ -182,12 +182,13 @@ class OpenFGAChecker(RelationshipChecker):
                     resp.raise_for_status()
                     data = resp.json() or {}
 
-                    # Support both API shapes:
-                    # 1) REST map: {"results": { "<cid>": {"allowed": bool}, ... } }
-                    # 2) SDK array: {"result": [ {"correlationId": "...", "allowed": bool}, ... ] }
+                    # OpenFGA REST uses {"result": {cid: {"allowed": bool}}}.
+                    # Also accept older "results" maps and SDK-style result lists.
                     out: list[bool] = []
-                    if isinstance(data.get("results"), dict):
-                        results_map: Mapping[str, Mapping[str, Any]] = data["results"]
+                    results_map: Any = data.get("results")
+                    if not isinstance(results_map, dict):
+                        results_map = data.get("result")
+                    if isinstance(results_map, dict):
                         for cid in corr_ids:
                             out.append(bool((results_map.get(cid) or {}).get("allowed", False)))
                         return out
@@ -225,8 +226,10 @@ class OpenFGAChecker(RelationshipChecker):
             data = resp.json() or {}
 
             out: list[bool] = []
-            if isinstance(data.get("results"), dict):
-                results_map: Mapping[str, Mapping[str, Any]] = data["results"]
+            results_map: Any = data.get("results")
+            if not isinstance(results_map, dict):
+                results_map = data.get("result")
+            if isinstance(results_map, dict):
                 for cid in corr_ids:
                     out.append(bool((results_map.get(cid) or {}).get("allowed", False)))
                 return out

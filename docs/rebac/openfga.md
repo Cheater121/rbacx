@@ -16,7 +16,7 @@ checker = OpenFGAChecker(cfg)  # sync and async (httpx) are supported
 ```
 
 * Uses REST endpoints **`POST /stores/{store_id}/check`** and **`POST /stores/{store_id}/batch-check`**; decisions read the `allowed` boolean from the response.
-* The server-side **Batch Check** response can use a `results` map or a `result` array with correlation IDs. RBACX reorders the replies into **`list[bool]`** matching the request order and denies missing results. Verify your OpenFGA server supports `/batch-check` before enabling bulk use.
+* The server-side **Batch Check** response normally uses a `result` **map** keyed by correlation IDs. RBACX also accepts legacy `results` maps and SDK-style `result` arrays, reorders replies into **`list[bool]`** matching the request order, and denies missing results. Verify your OpenFGA server supports `/batch-check` before enabling bulk use.
 
 See `deploy/compose/openfga/` for a local Docker Compose and `deploy/compose/openfga/demo_openfga.py`.
 
@@ -45,7 +45,7 @@ results: list[bool] = checker.batch_check(pairs)
 # With an injected async httpx client, await checker.batch_check(pairs).
 ```
 
-The provider sends a correlation ID per input. The REST API may return a `results` **map**, while other clients return a `result` **array**. These wire representations are internal: the public `batch_check` result is an ordered list of booleans.
+The provider sends a correlation ID per input. The OpenFGA REST API returns a `result` **map**; for compatibility RBACX also accepts a `results` map and a `result` array. These wire representations are internal: the public `batch_check` result is an ordered list of booleans.
 
 ---
 > Read more:

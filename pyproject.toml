@@ -40,7 +40,7 @@ dates = ["python-dateutil>=2.8"]
 http = ["requests>=2.28"]
 s3 = ["boto3>=1.26"]
 otel = ["opentelemetry-api>=1.25", "opentelemetry-sdk>=1.19"]
-dev = ["pytest", "pytest-cov", "pre-commit>=3.7", "build>=1.2", "ruff>=0.6", "twine", "mypy>=1.8", "types-jsonschema", "pytest-asyncio>=1.1.0", "hypothesis>=6.140.0"]
+dev = ["pytest", "pytest-cov", "pre-commit>=3.7", "build>=1.2", "ruff==0.6.7", "twine", "mypy>=1.8", "types-jsonschema", "pytest-asyncio>=1.1.0", "hypothesis>=6.140.0"]
 tests = ["pytest>=8", "pytest-asyncio>=1.1.0", "coverage>=7", "hypothesis>=6.140.0"]
 docs = [
   "mkdocs>=1.6.1,<1.7",
@@ -69,6 +69,7 @@ per-file-ignores = { "tests/**/*.py" = ["E402"] }
 
 [tool.pytest.ini_options]
 xfail_strict = true
+asyncio_default_fixture_loop_scope = "function"
 # Real external-service tests live in tests_live/ and are invoked explicitly in CI.
 # An ordinary pytest run must never silently skip them or require Docker.
 testpaths = ["tests"]

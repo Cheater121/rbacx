@@ -10,6 +10,11 @@ root imports, authorization allow/deny, and 2.0.0 HotReloader defaults.
 It explicitly rejects installation or eager import of optional frameworks and
 SDKs. This job never runs Mypy or full Pytest: those require dev/test extras.
 
+The `dev` extra pins Ruff **0.6.7**, matching `.pre-commit-config.yaml`
+(`ruff-pre-commit` v0.6.7). The CI matrix installs this same version;
+using unconstrained newer Ruff releases can introduce additional lint rules
+without any source change. Upgrade both pins together after reviewing new diagnostics.
+
 A successful **full CI workflow run** requires:
 
 1. `ruff check src`, `mypy src` and the release documentation audit to pass.

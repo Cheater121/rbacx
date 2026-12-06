@@ -160,6 +160,13 @@ before deployment.
   compiled/interpreted equivalence, ABAC edge cases, PolicySets and ReBAC.
 - Added required live integration checks for Redis, OpenFGA, SpiceDB and an
   S3-compatible test server, separate from ordinary service-free unit tests.
+- Corrected OpenFGA `batch_check` parsing of the real REST `result` map (both
+  sync and async), preserving correlation-ID ordering and fail-closed missing
+  results. Clarified that independent Redis caches require non-overlapping
+  prefixes to keep `clear()` isolated, and corrected the live test accordingly.
+  Set an explicit pytest-asyncio fixture loop scope to avoid future drift.
+- Pinned Ruff to 0.6.7 across development installs and pre-commit so CI
+  and local linting apply the same rules during the 2.0.0 release.
 - Required CI across Python 3.10–3.13 includes Ruff, Mypy, no skipped/xfail
   tests, and 100% *measured* line/branch coverage. The 78 historically excluded
   `pragma: no cover` locations remain tracked and are not included in that

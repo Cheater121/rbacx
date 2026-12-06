@@ -39,7 +39,10 @@ class RedisCache:
     Args:
         client: a ``redis.Redis`` (or compatible) client instance.
         prefix: key prefix applied to every cache key to avoid collisions with
-            other data in the same Redis database.  Defaults to ``"rbacx:"``.
+            other data in the same Redis database. Use non-overlapping prefixes
+            for independent caches (for example, ``"app:main:"`` and
+            ``"app:other:"``, not ``"app:"`` and ``"app:other:"``).
+            Defaults to ``"rbacx:"``.
         default_ttl: fallback TTL in seconds used when :meth:`set` is called
             without an explicit *ttl* argument.  ``None`` means no expiry.
 
@@ -124,7 +127,8 @@ class RedisCache:
         """Delete all keys matching this adapter's prefix.
 
         Uses ``SCAN`` with a glob pattern — never ``FLUSHDB``.  Safe to call
-        on a shared Redis instance.
+        on a shared Redis instance when unrelated caches use non-overlapping
+        prefixes. Nested prefixes are not isolated by a glob.
         """
         pattern = f"{self._prefix}*"
         try:

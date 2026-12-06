@@ -61,8 +61,10 @@ jobs:
       - name: Audit legacy coverage exclusions
         run: python scripts/check_coverage_exclusions.py
 
-      - name: Ruff
-        run: ruff check src
+      - name: Ruff (version aligned with pre-commit)
+        run: |
+          ruff --version
+          ruff check src
 
       - name: Mypy
         run: mypy src

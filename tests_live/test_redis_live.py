@@ -15,9 +15,12 @@ def test_redis_round_trip_ttl_delete_and_prefix_isolation():
         socket_timeout=3,
     )
     assert client.ping()
-    prefix = f"rbacx:live:{uuid.uuid4().hex}:"
+    base = f"rbacx:live:{uuid.uuid4().hex}:"
+    prefix = f"{base}main:"
     cache = RedisCache(client, prefix=prefix)
-    neighbour = RedisCache(client, prefix=f"{prefix}other:")
+    # A nested prefix would also match the parent's SCAN pattern;
+    # independent caches must use disjoint sibling namespaces.
+    neighbour = RedisCache(client, prefix=f"{base}other:")
     try:
         assert cache.get("item") is None
         cache.set("item", {"allowed": True, "tenant": "alpha"}, ttl=90)
