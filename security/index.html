@@ -1,0 +1,1856 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+        <link rel="canonical" href="https://cheater121.github.io/rbacx/security/">
+      
+      
+        <link rel="prev" href="../architecture/">
+      
+      
+        <link rel="next" href="../reasons/">
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.5.20">
+    
+    
+      
+        <title>Security model - RBACX</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.66ac8b77.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/_mkdocstrings.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#security" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="RBACX" class="md-header__button md-logo" aria-label="RBACX" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54Z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3V6m0 5h18v2H3v-2m0 5h18v2H3v-2Z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            RBACX
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Security model
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var media,input,key,value,palette=__md_get("__palette");if(palette&&palette.color){"(prefers-color-scheme)"===palette.color.media&&(media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']"),palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent"));for([key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      <label class="md-header__button md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5Z"/></svg>
+      </label>
+      <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5Z"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11h12Z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12 19 6.41Z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Cheater121/rbacx" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.5.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2024 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81z"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Cheater121/rbacx
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="RBACX" class="md-nav__button md-logo" aria-label="RBACX" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54Z"/></svg>
+
+    </a>
+    RBACX
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Cheater121/rbacx" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.5.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2024 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81z"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Cheater121/rbacx
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Getting started
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            Getting started
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Quickstart
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../highlights/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Highlights
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../why_choose/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Why choose RBACX
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../strategies/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Strategies
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Concepts
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            Concepts
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Architecture
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  <span class="md-ellipsis">
+    Security model
+  </span>
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  <span class="md-ellipsis">
+    Security model
+  </span>
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#invalid-policy-updates" class="md-nav__link">
+    <span class="md-ellipsis">
+      Invalid policy updates
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Invalid policy updates">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#ai-policy-semantic-acceptance-tests" class="md-nav__link">
+    <span class="md-ellipsis">
+      AI policy semantic acceptance tests
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#decision-cache-key-privacy" class="md-nav__link">
+    <span class="md-ellipsis">
+      Decision-cache key privacy
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#observing-remote-policy-freshness" class="md-nav__link">
+    <span class="md-ellipsis">
+      Observing remote-policy freshness
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reasons/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Explainability (reasons & obligations)
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../roles/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Role hierarchy
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../audit_mode/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Audit mode
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../obligations/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Obligations
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../caching/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Decision caching
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../types/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Types
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Policy
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            Policy
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../policy_authoring/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Authoring
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ai_policy_authoring/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    AI Policy Authoring
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../policy_catalog/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Policy catalog
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../time_operators/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Time operators
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../policy_loading/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Policy loading (hot reload)
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../policy_stores/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Policy stores
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../custom_policy_source/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Custom PolicySource
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../http_mapping/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    HTTP mapping
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    ReBAC
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            ReBAC
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rebac/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rebac/local/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Local Provider
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rebac/openfga/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    OpenFGA Provider
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rebac/spicedb/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    SpiceDB / Authzed Provider
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Integration
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            Integration
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../web_adapters/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Web adapters
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adapters/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Custom Adapters
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../try_examples/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Try examples
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Observability
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            Observability
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../metrics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Metrics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../otel_metrics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    OpenTelemetry
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../prometheus/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Prometheus
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../logging/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Logging
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Policy diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../observability_stack/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Observability stack
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Performance
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            Performance
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../performance/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Performance guide
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Benchmarks
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Operations
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            Operations
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration_1_to_2/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Upgrade 1.x → 2.0.0
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ci/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    CI
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration_rbac_to_abac/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Migration (RBAC→ABAC)
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_10" id="__nav_10_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Reference
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_10">
+            <span class="md-nav__icon md-icon"></span>
+            Reference
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Public API
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#invalid-policy-updates" class="md-nav__link">
+    <span class="md-ellipsis">
+      Invalid policy updates
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Invalid policy updates">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#ai-policy-semantic-acceptance-tests" class="md-nav__link">
+    <span class="md-ellipsis">
+      AI policy semantic acceptance tests
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#decision-cache-key-privacy" class="md-nav__link">
+    <span class="md-ellipsis">
+      Decision-cache key privacy
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#observing-remote-policy-freshness" class="md-nav__link">
+    <span class="md-ellipsis">
+      Observing remote-policy freshness
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+  
+  
+
+
+<h1 id="security">Security<a class="headerlink" href="#security" title="Permanent link">&para;</a></h1>
+<ul>
+<li>
+<p><strong>RBACX 2.0.0 secure defaults (three breaking changes):</strong>
+  <code>Guard(strict_types=True)</code>, <code>HTTPPolicySource(block_private_ips=True)</code> and
+  <code>HotReloader(on_source_error="deny")</code> are now the defaults. Legacy type
+  comparisons can stop matching; private/intranet HTTP policy sources are
+  blocked without an explicit trusted-source opt-out; a detected policy-source
+  outage now immediately denies access (<code>reason="stale_policy"</code>).
+  <code>HotReloader(max_staleness=None)</code> is <strong>unchanged</strong> and does not detect a
+  silently stopped poller: configure a finite limit for production remote
+  policies. See the <a href="../migration_1_to_2/#critical-defaults-changed-in-200">1.x to 2.0 migration guide</a>.</p>
+</li>
+<li>
+<p><strong>AI policy prompts:</strong> OpenAPI descriptions, operation IDs,
+  extensions, examples and titles are excluded from generation input. The
+  actual prompt receives a bounded JSON projection with validated resource
+  names, URI paths and numeric status codes. Validator errors and caller
+  context are JSON-quoted; embedded role/system markers remain untrusted data.
+  This is prompt-injection <em>mitigation</em>, not a proof of policy correctness:
+  review all generated permits and test tenant/owner/role isolation before
+  production activation. See <a href="../ai_policy_authoring/#untrusted-openapi-metadata-and-prompt-injection">AI policy authoring</a>.</p>
+</li>
+<li>
+<p><strong>Deny-side challenge metadata:</strong> explicit deny decisions never
+  execute obligations or hand executable obligations to the PEP. A matching
+  <code>http_challenge</code> with <code>on: deny</code> may set <code>Decision.challenge</code> without changing
+  <code>allowed=False</code>; <code>Decision.obligations</code> remains <code>[]</code>. Only the winning deny
+  contributes a hint, including in nested PolicySets. Failed permit-side
+  checks also clear pending obligations. The PEP must choose appropriate
+  HTTP status/headers and not expose internal reasons. See
+  <a href="../obligations/#obligations-targeting-deny">Obligations &amp; Challenges</a>.</p>
+</li>
+<li><strong>Starlette adapter:</strong> async endpoints use native <code>Guard.evaluate_async</code>
+  where available; legacy sync guard methods are offloaded to worker threads.
+  Denials have a generic <code>{"detail": "Forbidden"}</code> response body. Internal
+  reason text is only exposed through <code>X-RBACX-Reason</code> when a developer
+  explicitly opts in with <code>add_headers=True</code>, so leave it disabled on
+  publicly accessible endpoints. A checker exception never allows the
+  protected handler to run. See <a href="../web_adapters/#starlette-decorator">Starlette adapter</a>.</li>
+<li><strong>ASGI middleware:</strong> <code>RbacxMiddleware</code> defaults to enforcing HTTP
+  authorization and now requires a callable <code>build_env</code>. Missing builders and
+  unknown <code>mode</code> values raise <code>ValueError</code> at initialization rather than
+  silently forwarding requests. Use <code>mode="inject"</code> only when authorization is
+  intentionally handled elsewhere. WebSocket scopes are not enforced; see
+  <a href="../web_adapters/#framework-agnostic-asgi-middleware">Web framework adapters</a>.</li>
+<li><strong>Condition operators:</strong> unsupported or ambiguous condition
+  operators deny the entire policy with <code>reason="invalid_condition"</code>, before
+  rule selection, short-circuiting or nested PolicySet evaluation. Negated
+  unknown operators cannot become grants. The linter reports
+  <code>INVALID_CONDITION</code>; see <a href="../policy_authoring/#unknown-condition-operators">Policy authoring</a>.</li>
+<li><strong>PolicySet algorithms:</strong> unknown or malformed combining algorithms
+  fail closed with <code>reason="invalid_algorithm"</code>, before any child is evaluated.
+  This includes invalid algorithms nested beneath an earlier permit. The
+  supported algorithms are <code>deny-overrides</code>, <code>permit-overrides</code>, and
+  <code>first-applicable</code>; omitting the field defaults to <code>deny-overrides</code>.</li>
+<li>Validate policies (JSON Schema 2020-12) before applying. The
+  schema now agrees with the runtime on optional <code>resource</code>/<code>resource.type</code>,
+  legacy <code>attributes</code>, child <code>id</code>, and recursive PolicySets. A rule without
+  <code>resource</code> is valid but targets <strong>all</strong> resources; use explicit selectors
+  for new policies. Both <code>attrs</code> and <code>attributes</code> in one selector are invalid.
+  Validation checks structure, not the security intent of a wildcard rule.</li>
+<li>Avoid logging sensitive data; apply masking obligations to payloads. When using <code>DecisionLogger</code>, prefer <code>use_default_redactions=True</code> (if you don't pass explicit <code>redactions</code>) and consider <code>max_env_bytes</code> to bound payload size.</li>
+<li>Reload policies atomically (HotReloader already re-computes etag).</li>
+<li><code>Guard</code> keeps a private deep copy of the active policy. Edits to the
+  original dictionary or to <code>guard.policy</code> (a defensive snapshot) do <strong>not</strong>
+  modify access decisions. Apply changes with <code>guard.set_policy(new_policy)</code>
+  or <code>guard.update_policy(new_policy)</code>; assignment to <code>guard.policy</code> also
+  invokes safe replacement for compatibility. Replacement recompiles the
+  policy, updates its ETag and clears cached decisions. Never rely on in-place
+  mutation to publish security rule changes.</li>
+<li>Consider step-up auth challenges (e.g., MFA) for high-risk actions.</li>
+<li><code>Guard</code> fails closed when a custom <code>obligation_checker</code> raises: the final
+  decision is <code>deny</code> with <code>reason="obligation_failed"</code>, and executable handlers
+  are not run. See <a href="../obligations/#errors-in-custom-checkers">Obligations &amp; Challenges</a>.</li>
+<li>built-in step-up and reauthentication obligations fail closed when
+  configured numeric limits or observed authentication values are missing,
+  negative or invalid. Never interpret a missing <code>reauth_age_seconds</code> as zero.</li>
+<li>a malformed conditional obligation cannot silently disable an
+  authorization requirement; condition evaluation type/depth errors cause
+  <code>deny</code> before executable handlers can run. See
+  <a href="../obligations/#conditional-obligations">Conditional obligations</a>.</li>
+<li>Shared decision caches never transfer results between
+  separate <code>Guard</code> instances. ReBAC cross-request caching is disabled by
+  default. Opt in with an <strong>authoritative</strong> <code>acl_revision</code> callback only when
+  each ACL mutation atomically advances a globally visible revision. RBACX
+  reads the revision before/after using the cache and denies access if the
+  revision source fails or keeps changing; eventual consistency of an external
+  provider is not repaired by this mechanism. See <a href="../caching/">Decision Caching</a>.</li>
+<li>Local ReBAC traversal uses a <code>deque</code> BFS with a
+  bounded fanout and pending queue (<code>max_fanout</code>, <code>max_queue</code>), in addition to
+  depth, visited-node and deadline limits. Exceeding work/queue budgets fails
+  closed (<code>False</code>). Tune budgets to production graph sizes without disabling
+  limits; see <a href="../rebac/local/#safety-limits-caveats">Local ReBAC</a>.</li>
+<li>Local ReBAC evaluates caveats on every <code>TupleToUserset</code> edge
+  (parent/group grants), not just direct subject relations. False, unknown,
+  or failing caveats block that path; see <a href="../rebac/local/#conditional-tuples-caveats">Local ReBAC</a>.</li>
+<li>Malformed resource selectors fail closed with
+  <code>reason="invalid_resource"</code> even when another rule would permit access.
+  The <code>resource</code> field must be a mapping when present; <code>resource.attrs</code> and
+  legacy <code>resource.attributes</code> must each be mappings and cannot coexist.
+  Missing <code>resource</code> and empty <code>attrs: {}</code> retain intentional legacy wildcard
+  semantics. The linter reports <code>INVALID_RESOURCE</code>; see
+  <a href="../policy_authoring/#core-concepts">Policy authoring</a>.</li>
+<li>Rule effects are mandatory. Missing, null, unknown, or malformed
+  <code>effect</code> values fail closed with <code>reason="invalid_effect"</code> before any rule
+  evaluation, including compiled evaluation and nested PolicySets. This avoids
+  implicit permits from incomplete policies. Check policy files with
+  <code>rbacx lint</code> (<code>INVALID_EFFECT</code>) and JSON Schema validation.</li>
+<li><code>DecisionLogger</code> fails closed if configured redactions cannot be
+  applied: it logs <code>{"_redaction_failed": true}</code> in place of <code>env</code>, not
+  unmasked request context. The logger does not include exception details in
+  this path. Invalid negative or excessively sparse list indices cannot
+  overwrite existing items or allocate unbounded memory. See
+  <a href="../logging/">Logging</a> and <a href="../obligations/#masking-and-redaction-paths">Obligations</a>.</li>
+<li><code>==</code> and <code>!=</code> reject absent or null operands (also within <code>not</code>),
+  preventing missing tenant IDs from authorizing each other. In the default
+  strict mode, equality and resource matches require identical runtime types: <code>True</code> is
+  different from <code>1</code>, and <code>1</code> is different from <code>1.0</code>. See
+  <a href="../types/">Types</a>.</li>
+</ul>
+<blockquote>
+<p><strong>Condition depth limit:</strong> <code>eval_condition</code> limits
+<code>and</code>/<code>or</code>/<code>not</code> nesting to <code>MAX_CONDITION_DEPTH</code> (default 50) to prevent a
+maliciously crafted policy from exhausting the Python call stack.  A rule
+whose condition exceeds this limit is treated as a non-match (fail-closed)
+with <code>reason = "condition_depth_exceeded"</code>.  Legitimate policies rarely
+exceed 5–10 levels of nesting; the default limit is intentionally generous.</p>
+<p><strong>Compiled/interpreted equivalence:</strong> the compiled decision path is always
+semantically equivalent to the interpreter for all combining algorithms.
+In particular, a <code>deny</code> rule at any resource-specificity level (wildcard,
+type-only, attrs-constrained, or id-specific) correctly overrides a <code>permit</code>
+rule at any other level under <code>deny-overrides</code>, and the same holds for the
+other algorithms.  When upgrading from older policies, test permit/deny rules at different
+resource-specificity levels to confirm intended behavior.</p>
+<p><strong>Note (caching):</strong> when using shared/external caches, avoid putting sensitive data into keys/metadata and choose a backend that fits your security requirements. Caching is disabled by default; <code>DefaultInMemoryCache</code> is an opt-in per-process cache.</p>
+<p><strong>HTTPPolicySource:</strong> <code>HTTPPolicySource</code> validates the URL
+scheme against an <code>allowed_schemes</code> whitelist. With <code>block_private_ips=True</code>,
+the source also blocks DNS-resolved non-public IP destinations at <strong>connect
+time</strong>, pins TCP sockets to validated IPs to prevent DNS rebinding, refuses
+cross-origin redirects, and ignores ambient HTTP proxies. TLS verification,
+timeout and same-origin redirects remain configurable via <code>verify_ssl</code>,
+<code>timeout</code> and <code>allow_redirects</code>. The security flag is opt-in to preserve
+compatibility, so explicitly enable it for untrusted remote policy URLs.
+See <a href="../policy_stores/#httppolicysource-security-parameters">Policy stores</a>.</p>
+</blockquote>
+<h2 id="invalid-policy-updates">Invalid policy updates<a class="headerlink" href="#invalid-policy-updates" title="Permanent link">&para;</a></h2>
+<p><code>Guard</code> validates new policies on construction and replacement. Invalid startup
+policy raises <code>PolicyValidationError</code>. A failed replacement is <strong>not silently
+ignored</strong>: <code>guard.policy_state == "INVALID"</code> blocks permits by default with
+<code>reason="invalid_policy"</code>, even if the previous policy contained a grant.
+The last valid snapshot and ETag are retained only for diagnostics and an
+explicit recovery attempt; cached permits cannot override <code>INVALID</code>.</p>
+<p><code>on_invalid_policy="keep_last_valid"</code> opts out of this fail-closed policy for
+operators who knowingly accept delayed revocation. A <em>transport</em> outage is
+different: HotReloader marks <code>STALE</code> and <strong>defaults to
+<code>on_source_error="deny"</code> in 2.0.0</strong> (immediate <code>stale_policy</code> denial once the
+outage is detected). For legacy availability semantics, explicitly use
+<code>on_source_error="keep_last_valid"</code>. This is a separate, documented policy.
+To prevent indefinite use of unverified privileges, configure <code>HotReloader(max_staleness=seconds)</code> with a
+positive, finite limit. This causes <code>reason="stale_policy"</code> at the freshness
+deadline <strong>even if a network outage is still within backoff, no polling is
+running, or a stale permit was cached</strong>. The limit starts at reloader creation
+and is renewed only on successful upstream validation or confirmation of an
+unchanged ETag, not on failure or a local policy replacement. Applications
+must monitor <code>INVALID</code> and <code>STALE</code> via <code>policy_state</code> / <code>policy_error</code> and the
+expiry log event. <code>max_staleness=None</code> remains the default, so an undetected
+outage or stopped poller imposes no automatic time limit. For production
+remote policies, a finite freshness limit is recommended. An unlimited outage
+grace period requires explicitly choosing <code>on_source_error="keep_last_valid"</code>.</p>
+<h3 id="ai-policy-semantic-acceptance-tests">AI policy semantic acceptance tests<a class="headerlink" href="#ai-policy-semantic-acceptance-tests" title="Permanent link">&para;</a></h3>
+<p>A valid DSL policy may still authorize unintended cross-tenant, cross-owner, or
+role-privileged access. Supply trusted <code>SecurityCase</code> assertions to
+<code>AIPolicy.from_schema(..., security_cases=[...])</code> before activating AI-produced
+policies. RBACX evaluates each asserted permit/deny with a standalone Guard using
+the default <code>strict_types=True</code> behavior (RBACX 2.0.0). It raises
+<code>PolicySecurityError</code> on mismatch; failing refinements do not
+replace the previous accepted session policy. Always include both expected
+permits and expected denials. This is an opt-in, finite acceptance suite, not a
+proof of security or a replacement for full integration tests and human review.
+See <code>docs/ai_policy_authoring.md</code> for the API and examples.</p>
+<h3 id="decision-cache-key-privacy">Decision-cache key privacy<a class="headerlink" href="#decision-cache-key-privacy" title="Permanent link">&para;</a></h3>
+<p><code>Guard</code> no longer embeds normalized subject/resource/context data into external
+cache keys. It uses HMAC-SHA256 with a fresh secret for each <code>Guard</code> lifetime;
+keys contain only an instance namespace, the policy ETag, a format marker and an
+opaque digest. This protects low-entropy identifiers from simple dictionary
+attacks against Redis key listings or diagnostic logs. Cache values are <strong>not</strong>
+automatically encrypted or redacted: restrict access to external cache servers,
+use transport encryption, and never expose their contents publicly. The change
+intentionally invalidates legacy raw-environment cache keys.</p>
+<h3 id="observing-remote-policy-freshness">Observing remote-policy freshness<a class="headerlink" href="#observing-remote-policy-freshness" title="Permanent link">&para;</a></h3>
+<p>Use <code>HotReloader(max_staleness=...)</code> for fail-closed freshness enforcement and
+check <code>reloader.diagnostics.policy_state</code> in a health endpoint. <code>STALE</code> may
+mean a temporary transport error even if the configured grace period still
+allows last-known-good decisions; it is <strong>not</strong> equivalent to a deny unless
+<code>on_source_error="deny"</code> (now the default) or the freshness deadline has
+expired. Invalid policies stay <code>INVALID</code> until a valid policy is installed. See
+<a href="../observability_stack/"><code>observability_stack.md</code></a> for a Prometheus collector
+and alert examples. Do not expose <code>last_error</code> (which is an exception object)
+or <code>last_etag</code> from external health endpoints; the <code>diagnostics</code> snapshot
+is specifically designed not to contain sensitive source data.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    <script id="__config" type="application/json">{"base": "..", "features": ["navigation.instant", "content.code.copy"], "search": "../assets/javascripts/workers/search.b8dbb3d2.min.js", "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.dd8806f2.min.js"></script>
+      
+    
+  </body>
+</html>
