@@ -11,8 +11,11 @@ from __future__ import annotations
 
 import ipaddress
 import socket
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
+
+if TYPE_CHECKING:
+    from requests import PreparedRequest, Response
 
 
 def _origin(url: str, schemes: tuple[str, ...]) -> tuple[str, str, int]:
@@ -139,10 +142,27 @@ def guarded_get(
                 "https": PublicHTTPSConnectionPool,
             }
 
-        def send(self, request: Any, **kwargs: Any) -> Any:
-            if _origin(request.url, allowed_schemes) != initial_origin:
+        def send(
+            self,
+            request: PreparedRequest,
+            stream: bool = False,
+            timeout: float | tuple[float | None, float | None] | None = None,
+            verify: bool | str = True,
+            cert: str | tuple[str, str] | None = None,
+            proxies: dict[str, str] | None = None,
+        ) -> Response:
+            # Keep the HTTPAdapter signature exact for typed callers, while
+            # validating the *actual* redirected request before every send.
+            if _origin(cast(str, request.url), allowed_schemes) != initial_origin:
                 raise ValueError("HTTP policy redirect changes origin (SSRF guard)")
-            return super().send(request, **kwargs)
+            return super().send(
+                request,
+                stream=stream,
+                timeout=timeout,
+                verify=verify,
+                cert=cert,
+                proxies=proxies,
+            )
 
     if any(name.lower() == "host" for name in headers):
         raise ValueError("Custom Host headers are not allowed with the SSRF guard")

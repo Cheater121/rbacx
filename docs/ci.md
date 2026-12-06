@@ -15,6 +15,12 @@ The `dev` extra pins Ruff **0.6.7**, matching `.pre-commit-config.yaml`
 using unconstrained newer Ruff releases can introduce additional lint rules
 without any source change. Upgrade both pins together after reviewing new diagnostics.
 
+The `dev` extra also installs `setuptools>=77.0.3` and `wheel`. The
+bytecode-in-wheel regression invokes `pip wheel --no-build-isolation`, so its
+build backend must already be present in the test environment. These are
+**development-only** requirements, not dependencies of the installed RBACX
+runtime. Release wheel/sdist builds continue using isolated PEP 517 builds.
+
 A successful **full CI workflow run** requires:
 
 1. `ruff check src`, `mypy src` and the release documentation audit to pass.

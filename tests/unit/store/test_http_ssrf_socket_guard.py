@@ -279,6 +279,13 @@ def test_guarded_requests_ignores_environment_proxies_and_uses_pinning(
     assert captured["http_cls"].__name__ == "PublicHTTPConnection"
     assert captured["https_cls"].__name__ == "PublicHTTPSConnection"
     assert captured["request_url"] == "https://policies.example.org/policy"
+    assert captured["kw"] == {
+        "stream": False,
+        "timeout": 3,
+        "verify": True,
+        "cert": None,
+        "proxies": {},
+    }
     # The patched send is the only layer bypassing the actual TCP connection.
     assert original_send is not captured["adapter"].send
 

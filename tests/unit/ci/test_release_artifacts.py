@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 import shutil
 import subprocess
 import sys
@@ -232,6 +233,15 @@ def test_build_workflows_require_artifact_audit():
     assert "global-exclude *.pyc *.pyo" in manifest
 
 
+def test_development_extra_includes_backend_for_offline_wheel_test():
+    """The no-build-isolation test must not rely on ambient CI packages."""
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    match = re.search(r"^dev\s*=\s*\[([^\]]+)\]", pyproject, flags=re.MULTILINE)
+    assert match is not None
+    assert '"setuptools>=77.0.3"' in match.group(1)
+    assert '"wheel"' in match.group(1)
+
+
 def test_real_wheel_build_does_not_package_generated_python_bytecode(tmp_path: Path):
     """Reproduce CI's test-before-build workflow, not just synthetic archives."""
     source = tmp_path / "isolated-source"
@@ -250,6 +260,9 @@ def test_real_wheel_build_does_not_package_generated_python_bytecode(tmp_path: P
     bytecode.write_bytes(b"not a real pyc: must never be shipped")
     output = tmp_path / "wheelhouse"
     output.mkdir()
+    # Build without network access using backend dependencies explicitly
+    # provided by the dev extra (setuptools and wheel). This test checks the
+    # real wheel contents, independently from the release's isolated build.
     result = subprocess.run(
         [
             sys.executable,

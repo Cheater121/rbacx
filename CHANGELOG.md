@@ -165,6 +165,11 @@ before deployment.
   results. Clarified that independent Redis caches require non-overlapping
   prefixes to keep `clear()` isolated, and corrected the live test accordingly.
   Set an explicit pytest-asyncio fixture loop scope to avoid future drift.
+- Aligned `HTTPAdapter.send` override annotations with Requests to restore
+  Mypy checks, and explicitly typed the Litestar/Starlette ASGI response
+  boundary. Added `setuptools` and `wheel` to the development dependencies
+  needed by the no-build-isolation wheel artifact regression test; neither is
+  required by the base RBACX runtime installation.
 - Pinned Ruff to 0.6.7 across development installs and pre-commit so CI
   and local linting apply the same rules during the 2.0.0 release.
 - Required CI across Python 3.10–3.13 includes Ruff, Mypy, no skipped/xfail
