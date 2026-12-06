@@ -7,6 +7,7 @@ from ...logging.context import (
     get_current_trace_id,
     set_current_trace_id,
 )
+from ._async import mark_async_callable
 
 
 class TraceIdMiddleware:
@@ -61,7 +62,7 @@ class AsyncTraceIdMiddleware:
         self.w3c_header = "traceparent"
 
         if asyncio.iscoroutinefunction(self.get_response):
-            self._is_coroutine = asyncio.coroutines._is_coroutine  # type: ignore[attr-defined]
+            mark_async_callable(self)
 
     async def __call__(self, request):
         rid = getattr(request, "headers", {}).get(self.req_header) or request.META.get(

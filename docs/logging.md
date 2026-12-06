@@ -70,6 +70,28 @@ Use `rbacx.logging.context.TraceIdFilter` to inject `trace_id` into records.
   - `False` (default): redact on a copy (no mutation of the original environment).
   - `True`: redact in place (fewer allocations; mutates the original env).
 
+**Redaction failures:** when `redactions` or
+`use_default_redactions=True` is enabled, `DecisionLogger` validates every
+redaction specification and path in strict mode. Invalid paths, unsupported
+obligation types, a failed redaction, or an unexpected `env` shape cause the
+logger to **omit the entire environment** and emit
+`{"_redaction_failed": true}` instead. This applies to both JSON and text
+logs. The logger emits only a generic debug diagnostic, without an exception
+traceback (which could contain credentials).
+
+If `max_env_bytes` is configured and serializing the environment for its size
+check fails, the logger emits `{"_serialization_failed": true}` rather than
+logging the unbounded or unserializable environment. A normal size limit
+exceedance still uses `{"_truncated": true, "size_bytes": N}`.
+
+List paths support entries such as `items[0].token`. Negative indices are
+invalid, and a single path cannot allocate more than **1024 new list entries**.
+Existing list elements can still be addressed beyond that index if present.
+Use stable, validated redaction paths and `redact_in_place=False` unless
+mutating the original nested objects is intended. **Redaction remains opt-in**:
+without explicit rules or the default-redactions flag, the sink does not
+attempt to identify secrets in arbitrary fields.
+
 **Examples:**
 ```python
 import logging

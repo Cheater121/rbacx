@@ -5,6 +5,7 @@ except Exception:  # pragma: no cover
     PackageNotFoundError = Exception  # type: ignore
 
 # Public, convenient imports
+from . import adapters, obligations, storage
 from .core.decision import Decision, RuleTrace
 from .core.engine import Guard
 from .core.model import Action, Context, Resource, Subject
@@ -35,7 +36,7 @@ def _detect_version() -> str:
         return version("rbacx")
     except Exception:
         # Fallback when distribution metadata is unavailable
-        return "0.1.0"
+        return "2.0.0"
 
 
 __version__ = _detect_version()

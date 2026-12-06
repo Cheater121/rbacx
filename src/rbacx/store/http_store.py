@@ -9,34 +9,19 @@ from .policy_loader import parse_policy_text
 
 logger = logging.getLogger("rbacx.store.http")
 
-#: IP networks that are considered private / loopback / link-local.
-#: Used by the optional SSRF guard (``block_private_ips=True``).
-_PRIVATE_NETWORKS: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = (
-    ipaddress.ip_network("10.0.0.0/8"),
-    ipaddress.ip_network("172.16.0.0/12"),
-    ipaddress.ip_network("192.168.0.0/16"),
-    ipaddress.ip_network("127.0.0.0/8"),
-    ipaddress.ip_network("169.254.0.0/16"),  # link-local
-    ipaddress.ip_network("0.0.0.0/8"),  # "this" network
-    ipaddress.ip_network("::1/128"),  # IPv6 loopback
-    ipaddress.ip_network("fc00::/7"),  # IPv6 ULA (private)
-    ipaddress.ip_network("fe80::/10"),  # IPv6 link-local
-)
-
 
 def _is_private_ip(host: str) -> bool:
     """Return True if *host* is a numeric IP address in a private/loopback range.
 
-    Hostnames (non-numeric strings like ``"localhost"``) are **not** resolved —
-    DNS resolution at validation time introduces a TOCTOU race and is out of
-    scope.  Callers that require hostname blocking should resolve and validate
-    *after* DNS resolution (e.g. via a custom ``requests`` session).
+    Hostnames are not resolved during constructor validation; the protected
+    socket connector validates DNS responses and pins the destination at
+    connection time, avoiding DNS check/use races.
     """
     try:
         addr = ipaddress.ip_address(host)
     except ValueError:
         return False  # not an IP literal — cannot determine without DNS
-    return any(addr in net for net in _PRIVATE_NETWORKS)
+    return not addr.is_global or addr.is_multicast
 
 
 class HTTPPolicySource(PolicySource):
@@ -61,15 +46,19 @@ class HTTPPolicySource(PolicySource):
         To restrict to HTTPS only, pass ``("https",)``.
 
     block_private_ips : bool
-        When ``True``, raises ``ValueError`` if the URL's host is a numeric
-        IP address in a private, loopback, or link-local range (SSRF guard).
-        Hostname literals (e.g. ``"localhost"``) are **not** blocked by this
-        flag because they require DNS resolution; use network-level controls
-        for hostname-based SSRF protection.  Defaults to ``False`` to preserve
-        backward compatibility.
+        When enabled, rejects non-global IP literals and resolves hostnames at
+        socket-connection time, requiring **all** DNS answers to be public.
+        Connections use the validated sockaddr directly, preventing a second
+        DNS lookup (DNS rebinding). Redirects may stay on the same origin only.
+        Ambient HTTP proxies are ignored. Defaults to ``True`` in RBACX 2.0.0. For a trusted private-network
+        source, explicitly pass ``block_private_ips=False`` to opt out.
 
     Extra: rbacx[http]
     """
+
+    # etag() is a local snapshot, not an HTTP probe. The reloader must call
+    # load() on every poll; load() uses If-None-Match to avoid refetching unchanged bodies.
+    etag_requires_load = True
 
     def __init__(
         self,
@@ -81,12 +70,14 @@ class HTTPPolicySource(PolicySource):
         timeout: float = 5.0,
         allow_redirects: bool = True,
         allowed_schemes: tuple[str, ...] = ("http", "https"),
-        block_private_ips: bool = False,
+        block_private_ips: bool = True,
     ) -> None:
         self._validate_url(url, allowed_schemes, block_private_ips)
         self.url = url
         self.validate_schema = validate_schema
         self.headers = dict(headers or {})
+        self.block_private_ips = bool(block_private_ips)
+        self.allowed_schemes = allowed_schemes
         self.verify_ssl = bool(verify_ssl)
         self.timeout = float(timeout)
         self.allow_redirects = bool(allow_redirects)
@@ -142,13 +133,25 @@ class HTTPPolicySource(PolicySource):
             # Conditional GET to avoid downloading body if unchanged
             hdrs.setdefault("If-None-Match", self._etag)
 
-        r = requests.get(
-            self.url,
-            headers=hdrs,
-            timeout=self.timeout,
-            verify=self.verify_ssl,
-            allow_redirects=self.allow_redirects,
-        )
+        if self.block_private_ips:
+            from ._ssrf import guarded_get
+
+            r = guarded_get(
+                self.url,
+                headers=hdrs,
+                timeout=self.timeout,
+                verify=self.verify_ssl,
+                allow_redirects=self.allow_redirects,
+                allowed_schemes=self.allowed_schemes,
+            )
+        else:
+            r = requests.get(
+                self.url,
+                headers=hdrs,
+                timeout=self.timeout,
+                verify=self.verify_ssl,
+                allow_redirects=self.allow_redirects,
+            )
 
         # 304 Not Modified: return previously cached policy without mutation
         if getattr(r, "status_code", None) == 304:
@@ -162,7 +165,7 @@ class HTTPPolicySource(PolicySource):
         if hasattr(r, "raise_for_status"):
             r.raise_for_status()
 
-        # Update cached ETag if server provided it (case-insensitive)
+        # Read the candidate ETag without mutating the last accepted revision.
         etag_header: str | None = None
         try:
             # requests' Headers are case-insensitive, but stubs may be plain dicts
@@ -172,28 +175,29 @@ class HTTPPolicySource(PolicySource):
                 etag_header = r.headers.get("etag")
         except Exception:
             etag_header = None
-        if isinstance(etag_header, str) and etag_header:
-            self._etag = etag_header
+        # Do not publish this ETag yet: a parse or validation failure must
+        # leave the last successfully loaded policy and its validator intact.
 
         # JSON fast-path: if a .json() method exists, try it regardless of headers.
         # Many tests/stubs provide only .json() with no .text/.content or Content-Type.
         if hasattr(r, "json"):
             try:
                 obj = r.json()
-                if isinstance(obj, dict):
-                    # Optionally validate the policy before returning
-                    if self.validate_schema:
-                        from rbacx.dsl.validate import validate_policy
-
-                        validate_policy(obj)
-                    self._policy_cache = obj
-                    return obj
             except Exception:
-                # fall through to text parsing below
+                # Parsing errors can fall back to text; validation errors must
+                # propagate, without affecting the cached policy or ETag.
                 logger.debug(
                     "HTTPPolicySource: failed to parse JSON from response; falling back to text parsing",
                     exc_info=True,
                 )
+            else:
+                if isinstance(obj, dict):
+                    # Optionally validate the policy before accepting the response.
+                    if self.validate_schema:
+                        from rbacx.dsl.validate import validate_policy
+
+                        validate_policy(obj)
+                    return self._remember_policy(obj, etag_header)
 
         # Determine content-type for parser hints
         content_type: str | None = None
@@ -237,8 +241,7 @@ class HTTPPolicySource(PolicySource):
                     from rbacx.dsl.validate import validate_policy
 
                     validate_policy(obj)
-                self._policy_cache = obj
-                return obj
+                return self._remember_policy(obj, etag_header)
 
         policy = parse_policy_text(body_text or "", filename=self.url, content_type=content_type)
         # Run schema validation only when explicitly enabled (text branch)
@@ -246,8 +249,16 @@ class HTTPPolicySource(PolicySource):
             from rbacx.dsl.validate import validate_policy
 
             validate_policy(policy)
-        # Cache the last successfully parsed policy for 304 reuse
+        return self._remember_policy(policy, etag_header)
+
+    def _remember_policy(self, policy: dict[str, Any], etag_header: str | None) -> dict[str, Any]:
+        """Publish only a successfully parsed and (if enabled) validated revision.
+
+        A 200 response without an ETag also clears the previous validator,
+        preventing a future conditional request for the wrong document.
+        """
         self._policy_cache = policy
+        self._etag = etag_header if isinstance(etag_header, str) and etag_header else None
         return policy
 
     def etag(self) -> str | None:

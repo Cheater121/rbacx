@@ -18,13 +18,24 @@ Universal **RBAC/ABAC/ReBAC** policy engine for Python with a clean core, policy
 - Algorithms: `deny-overrides` (default), `permit-overrides`, `first-applicable`
 - Conditions: `==`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, `in`, `hasAll`, `hasAny`, `startsWith`, `endsWith`, `before`, `after`, `between`
 - Role shorthand: `"roles": ["admin", "editor"]` on any rule — sugar for `hasAny` on `subject.roles`
-- Explainability: `decision`, `reason`, `rule_id`/`last_rule_id`, `obligations`
+- Explainability: `allowed`, `effect`, `reason`, `rule_id`, `obligations`, `challenge`
 - Policy sets: combine multiple policies with the same algorithms
 - Hot reload: file/HTTP/S3 sources with ETag and a polling manager
 - Types & lint: mypy-friendly core, Ruff-ready
 - AI Policy Authoring (`rbacx[ai]`): generate, refine, and explain policies using any OpenAI-compatible LLM
 
+> **RBACX 2.0.0 migration:** `Guard` now defaults to `strict_types=True`,
+> and `HTTPPolicySource` defaults to `block_private_ips=True` (SSRF protection).
+> Both are breaking changes; review the [1.x → 2.0 migration guide](docs/migration_1_to_2.md#critical-defaults-changed-in-200)
+> before deploying, particularly for intranet policy stores.
+
 ## Installation
+
+**Next major release: 2.0.0 (not yet published).** Security behavior is stricter
+than 1.x: `Guard(policy)` now defaults to `strict_types=True` (use an explicit
+`strict_types=False` only for intentional legacy behavior). Read the
+[migration guide](docs/migration_1_to_2.md) before upgrading.
+
 ```bash
 pip install rbacx
 ```
@@ -68,21 +79,31 @@ print(d.reason, d.rule_id)  # "matched", "doc_read"
 ```
 
 ### Decision schema
-- `decision`: `"permit"` or `"deny"`
-- `reason`: one of `"matched"`, `"explicit_deny"`, `"action_mismatch"`, `"condition_mismatch"`, `"condition_type_mismatch"`, `"resource_mismatch"`, `"no_match"`, `"obligation_failed"`
-- `rule_id` and `last_rule_id` (both included for compatibility; `last_rule_id` is the matched rule id)
-- `policy_id` (present for policy sets; `None` for single policies)
-- `obligations`: list passed to the obligation checker (if a permit was gated)
-- *(optional)* `challenge`: present when an authentication/step-up is required (e.g., for MFA); may be used to return `401` with the appropriate challenge header
 
+`Guard.evaluate_sync()` and `Guard.evaluate_async()` return a `Decision` object:
+
+- `allowed`: `bool` — whether the request is permitted.
+- `effect`: `"permit"` or `"deny"` (there is no `.decision` field on this object).
+- `reason`: diagnostic string such as `"matched"`, `"explicit_deny"`,
+  `"no_match"`, `"invalid_policy"`, `"stale_policy"`, or `"obligation_failed"`.
+- `rule_id` / `policy_id`: optional identifiers of the winning rule/policy.
+- `obligations`: actions to perform only after a permit; **always empty on deny**.
+- `challenge`: optional authentication/step-up hint, including on an explicit deny.
+- `trace`: optional per-rule records with `explain=True`.
+
+For the complete schema and reason values see [API](docs/api.md) and
+[decision reasons](docs/reasons.md).
 
 ### Policy sets
 Default algorithm is:
 ```python
 from rbacx.core.policyset import decide as decide_policyset
 
-policyset = {"algorithm":"deny-overrides", "policies":[ policy, {"rules":[...]} ]}
-result = decide_policyset(policyset, {"subject":..., "action":"read", "resource":...})
+policyset = {"algorithm": "deny-overrides", "policies": [policy, {"rules": []}]}
+result = decide_policyset(policyset, {"subject": {"id": "u1", "roles": ["reader"]},
+                                        "action": "read",
+                                        "resource": {"type": "doc", "id": "42",
+                                                     "attrs": {"visibility": "public"}}})
 ```
 If you want to test, try this:
 ```python
@@ -122,7 +143,7 @@ from rbacx import Guard, HotReloader
 from rbacx.store import FilePolicySource
 
 guard = Guard(policy={})
-mgr = HotReloader(guard, FilePolicySource("policy.json"), initial_load=...)
+mgr = HotReloader(guard, FilePolicySource("policy.json"), initial_load=True)
 mgr.check_and_reload()        # initial load
 mgr.start(10)  # background polling thread
 ```
@@ -173,6 +194,7 @@ print(guard.evaluate_sync(
 ```
 
 ## Quick links
+- 📌 [1.x → 2.0 migration](docs/migration_1_to_2.md)
 - 📌 [Deprecation Policy](DEPRECATION.md)
 - 🛡️ [API Stability Guarantees](API_STABILITY.md)
 - 🔐 [Security Policy](SECURITY.md)
@@ -180,7 +202,10 @@ print(guard.evaluate_sync(
 
 ## Packaging
 - We ship `py.typed` so type checkers pick up annotations.
-- Standard PyPA flow: `python -m build`, then `twine upload` to (Test)PyPI.
+- Publishing is automated: a GitHub Release triggers full CI on its tag and,
+  after successful checks, builds and uploads the package via PyPI Trusted Publishing.
+- Before tagging, run `python -m build` and `python scripts/check_dist_artifacts.py dist`;
+  the release workflow also verifies the tag matches the artifact version.
 
 ## License
 MIT

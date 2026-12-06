@@ -23,6 +23,10 @@ class TestPublicApi:
         "SchemaParseError",
         "ValidationRetryError",
         "PolicyGenerationError",
+        "PolicySecurityError",
+        "SecurityCase",
+        "SecurityViolation",
+        "SemanticSecurityGate",
     }
 
     def test_all_expected_names_importable(self) -> None:

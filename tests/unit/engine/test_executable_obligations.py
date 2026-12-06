@@ -66,9 +66,11 @@ def test_no_handler_registered_permit_unchanged():
     """Without any registered handler permit decisions are unaffected."""
     g = Guard(_POLICY_WITH_MFA)
     d = g.evaluate_sync(_S, Action("read"), _R, _CTX)
-    # BasicObligationChecker passes (mfa not in context → denied by checker)
-    # but no executable handler is registered so obligations fall through
-    assert d.obligations == [{"type": "require_mfa", "on": "permit"}]
+    # Missing MFA denies access; rejected decisions never expose pending
+    # executable obligations to the caller, even without registered handlers.
+    assert d.allowed is False
+    assert d.challenge == "mfa"
+    assert d.obligations == []
 
 
 def test_no_handler_permit_no_obligations():
@@ -445,9 +447,9 @@ def test_obligation_not_met_error_with_challenge():
 # ---------------------------------------------------------------------------
 
 
-def test_handler_skipped_on_condition_type_error():
+def test_handler_not_invoked_on_condition_type_error():
     """When the obligation condition raises ConditionTypeError the handler
-    is skipped (fail-safe) and the decision remains permit (lines 401-402)."""
+    is not run and the decision is denied (fail-closed)."""
     policy = {
         "algorithm": "deny-overrides",
         "rules": [
@@ -477,13 +479,14 @@ def test_handler_skipped_on_condition_type_error():
         Resource(type="doc", attrs={"name": "report"}),
         _CTX,
     )
-    assert d.allowed is True
-    assert called == []  # handler skipped due to condition error
+    assert d.allowed is False
+    assert d.reason == "obligation_failed"
+    assert called == []  # handler not invoked due to condition error
 
 
-def test_handler_skipped_on_condition_depth_exceeded():
+def test_handler_not_invoked_on_condition_depth_error():
     """When the obligation condition raises ConditionDepthError the handler
-    is skipped (fail-safe) and the decision remains permit (lines 401-402)."""
+    is not run and the decision is denied (fail-closed)."""
     from rbacx.core.policy import MAX_CONDITION_DEPTH
 
     deep: dict = {"==": [1, 1]}
@@ -507,5 +510,6 @@ def test_handler_skipped_on_condition_depth_exceeded():
     g.register_obligation_handler("require_mfa", lambda d, c: called.append(True))
 
     d = g.evaluate_sync(_S, Action("read"), _R, _CTX)
-    assert d.allowed is True
-    assert called == []  # handler skipped due to depth error
+    assert d.allowed is False
+    assert d.reason == "obligation_failed"
+    assert called == []  # handler not invoked due to depth error

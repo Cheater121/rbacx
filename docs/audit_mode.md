@@ -15,6 +15,14 @@ RBACX can **log authorization decisions** for observability **without enforcing*
   * `redact_in_place=False` (default) — redact on a **copy** of `env` (non-mutating, safer by default).
   * `redact_in_place=True` — redact **in place** (fewer allocations; mutates the original `env`).
     Choose copy-by-default unless you explicitly need in-process sanitization with lower allocation pressure. This aligns with common guidance to avoid sensitive data in logs and use masking/redaction when needed.
+* **Fail-closed logging:** if a configured mask/redaction cannot be
+  applied because of an invalid spec, invalid path or runtime error, the entire
+  logged `env` is replaced by `{"_redaction_failed": true}`. Exception
+  tracebacks are not logged by the sink, because error messages can contain
+  secrets. A failed `max_env_bytes` serialization produces
+  `{"_serialization_failed": true}`. Negative indices and unbounded list
+  growth in field paths are rejected; redaction specs should be treated as
+  trusted configuration, not unvalidated user input.
 * Prefer **structured logging** (e.g., JSON) and include enough context for auditability (what/when/where/source/outcome/actor) per typical audit record guidance.
 
 ## Example (framework-agnostic)

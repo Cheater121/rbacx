@@ -309,8 +309,7 @@ def test_async_middleware_sets_is_coroutine_marker(monkeypatch):
         return _FakeResponse()
 
     mw = AsyncRbacxDjangoMiddleware(get_response)
-    assert hasattr(mw, "_is_coroutine")
-    assert mw._is_coroutine is asyncio.coroutines._is_coroutine
+    assert asyncio.iscoroutinefunction(mw)
 
 
 def test_async_middleware_no_is_coroutine_for_sync_get_response(monkeypatch):
@@ -322,7 +321,7 @@ def test_async_middleware_no_is_coroutine_for_sync_get_response(monkeypatch):
         return _FakeResponse()
 
     mw = AsyncRbacxDjangoMiddleware(get_response)
-    assert not hasattr(mw, "_is_coroutine")
+    assert not asyncio.iscoroutinefunction(mw)
 
 
 # ---------------------------------------------------------------------------
@@ -496,7 +495,7 @@ def test_async_trace_middleware_no_is_coroutine_for_sync_get_response():
         return _FakeResponse()
 
     mw = AsyncTraceIdMiddleware(sync_get_response)
-    assert not hasattr(mw, "_is_coroutine")
+    assert not asyncio.iscoroutinefunction(mw)
 
 
 @pytest.mark.asyncio

@@ -1,5 +1,7 @@
 """Unit tests for thread-safe Guard.set_policy()."""
 
+import hashlib
+import json
 import threading
 import time
 from typing import Any
@@ -148,31 +150,86 @@ def test_concurrent_set_policy_no_exception():
 
 
 def test_concurrent_set_policy_etag_never_stale():
-    """After each set_policy call, policy_etag must correspond to the
-    current policy — never to the previous one.
+    """The *current* policy, ETag and compiler must form one generation.
 
-    Verifies that the (policy, etag, _compiled) triple is updated atomically
-    from the perspective of the writing thread.
+    Writers may replace each other immediately after ``set_policy`` returns.
+    Comparing an ETag with the calling thread's *previous* input is therefore
+    a race, not a valid invariant. Inspect all three values while holding the
+    publication lock instead.
     """
-    import hashlib
-    import json
-
     g = Guard(_P_PERMIT)
     mismatches: list[str] = []
+    start = threading.Barrier(3)
+    env = {
+        "subject": {"id": "u1", "roles": [], "attrs": {}},
+        "action": "read",
+        "resource": {"type": "doc", "id": "d1", "attrs": {}},
+        "context": {},
+    }
 
-    def writer() -> None:
-        for i in range(40):
-            p = _P_DENY if i % 2 else _P_PERMIT
-            g.set_policy(p)
-            # Immediately after set_policy, etag must match current policy
-            expected = hashlib.sha3_256(json.dumps(p, sort_keys=True).encode()).hexdigest()
-            if g.policy_etag != expected:
-                mismatches.append(f"iteration {i}: etag={g.policy_etag!r} expected={expected!r}")
+    def writer(writer_id: int) -> None:
+        try:
+            start.wait(timeout=10)
+            for i in range(40):
+                p = _P_DENY if (i + writer_id) % 2 else _P_PERMIT
+                g.set_policy(p)
+                # Another writer is *allowed* to publish before our next read.
+                if i % 4 == 0:
+                    time.sleep(0)
 
-    threads = [threading.Thread(target=writer) for _ in range(3)]
+                with g._policy_lock:
+                    snapshot = g.policy
+                    etag = g.policy_etag
+                    compiled = g._compiled
+                    expected = hashlib.sha3_256(
+                        json.dumps(snapshot, sort_keys=True).encode()
+                    ).hexdigest()
+                    if etag != expected:
+                        mismatches.append(f"etag={etag!r} expected={expected!r}")
+                    if compiled is not None:
+                        expected_decision = snapshot["rules"][0]["effect"]
+                        actual_decision = compiled(env)["decision"]
+                        if actual_decision != expected_decision:
+                            mismatches.append(
+                                f"compiled={actual_decision!r} policy={expected_decision!r}"
+                            )
+        except Exception as exc:
+            mismatches.append(f"writer {writer_id} raised {type(exc).__name__}: {exc}")
+
+    threads = [threading.Thread(target=writer, args=(i,)) for i in range(3)]
     for t in threads:
         t.start()
     for t in threads:
         t.join(timeout=10)
 
-    assert not mismatches, "Stale etag detected:\n" + "\n".join(mismatches)
+    assert not any(t.is_alive() for t in threads), "Writer thread did not finish"
+    assert not mismatches, "Inconsistent policy generation:\n" + "\n".join(mismatches)
+
+
+def test_concurrent_writer_may_replace_policy_after_set_policy_returns():
+    """A later writer may replace our update before the next ETag read."""
+    g = Guard(_P_PERMIT)
+    first_published = threading.Event()
+    second_published = threading.Event()
+    observed: list[str | None] = []
+
+    def first_writer() -> None:
+        g.set_policy(_P_PERMIT)
+        first_published.set()
+        assert second_published.wait(timeout=10)
+        observed.append(g.policy_etag)
+
+    def second_writer() -> None:
+        assert first_published.wait(timeout=10)
+        g.set_policy(_P_DENY)
+        second_published.set()
+
+    first = threading.Thread(target=first_writer)
+    second = threading.Thread(target=second_writer)
+    first.start()
+    second.start()
+    first.join(timeout=10)
+    second.join(timeout=10)
+
+    assert not first.is_alive() and not second.is_alive()
+    assert observed == [hashlib.sha3_256(json.dumps(_P_DENY, sort_keys=True).encode()).hexdigest()]

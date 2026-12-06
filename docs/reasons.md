@@ -10,7 +10,19 @@
 | `resource_mismatch`       | Resource type/id/attrs didn't match               |
 | `action_mismatch`         | Action not in rule's action list                  |
 | `no_match`                | No rule matched                                   |
-| `obligation_failed`       | Obligations required by a permit rule were not met or failed verification (e.g., MFA) |
+| `obligation_failed`       | Permit-side obligation was not satisfied or its verification failed |
+| `invalid_policy`          | A rejected policy replacement left Guard in `INVALID` state |
+| `stale_policy`            | Policy source is stale with deny-on-error, or exceeded `max_staleness` |
+| `acl_revision_unavailable` | ReBAC ACL revision source failed or returned an invalid token |
+| `acl_revision_changed`   | ReBAC ACL revision kept changing across bounded evaluation retries |
+| `invalid_effect`          | A rule has a missing or invalid effect (runtime evaluator) |
+| `invalid_condition`       | A rule has an unknown or malformed condition operator |
+| `invalid_resource`        | A rule has an invalid resource selector |
+| `invalid_algorithm`       | A PolicySet has an unsupported combining algorithm |
+
+When default `Guard` validation is enabled, malformed policy data is
+rejected at construction/update time rather than producing one of the raw
+evaluator's `invalid_*` decision reasons.
 
 Operators include: `hasAll`, `hasAny`, `before/after/between`, plus standard comparisons.
 

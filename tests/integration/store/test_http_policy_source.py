@@ -38,7 +38,7 @@ def test_http_source_success_and_etag_update(monkeypatch):
 
     from rbacx.store.http_store import HTTPPolicySource
 
-    src = HTTPPolicySource("https://api/policy", headers={"X-Test": "1"})
+    src = HTTPPolicySource("https://api/policy", headers={"X-Test": "1"}, block_private_ips=False)
     data = src.load()
     assert data == {"ok": True}
     assert src.etag() == 'W/"123"'
@@ -66,7 +66,7 @@ def test_http_source_not_modified_returns_empty(monkeypatch):
 
     from rbacx.store.http_store import HTTPPolicySource
 
-    src = HTTPPolicySource("https://api/policy")
+    src = HTTPPolicySource("https://api/policy", block_private_ips=False)
     src._etag = 'W/"123"'  # simulate a previous ETag
     data = src.load()
     assert data == {}, "304 with a previous ETag should return an empty dict (no changes)"
@@ -95,6 +95,6 @@ def test_http_source_requests_missing_raises_runtimeerror(monkeypatch):
 
     from rbacx.store.http_store import HTTPPolicySource
 
-    src = HTTPPolicySource("https://api/policy")
+    src = HTTPPolicySource("https://api/policy", block_private_ips=False)
     with pytest.raises(RuntimeError, match="requests is required"):
         src.load()

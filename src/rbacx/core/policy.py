@@ -26,10 +26,39 @@ class ConditionDepthError(Exception):
     """
 
 
+# DSL condition operators. ``attr`` belongs only to operands, not condition nodes.
+_CONDITION_OPERATORS = frozenset(
+    {
+        "rel",
+        "==",
+        "!=",
+        ">",
+        "<",
+        ">=",
+        "<=",
+        "contains",
+        "in",
+        "hasAll",
+        "hasAny",
+        "startsWith",
+        "endsWith",
+        "before",
+        "after",
+        "between",
+        "and",
+        "or",
+        "not",
+    }
+)
+
+
 #: Maximum nesting depth for ``and`` / ``or`` / ``not`` condition trees.
 #: Legitimate policies rarely exceed 5–10 levels; 50 is generous while
 #: remaining well below the Python recursion limit (~499 for this call stack).
 MAX_CONDITION_DEPTH: int = 50
+
+# Distinguish an absent attribute from an explicitly stored None.
+_MISSING = object()
 
 
 # ------------------------------- helpers ---------------------------------
@@ -51,21 +80,62 @@ def _is_strict(env: dict[str, Any]) -> bool:
         return False
 
 
-def match_resource(rdef: dict[str, Any], resource: dict[str, Any], *, strict: bool = False) -> bool:
+def _strict_equal(a: Any, b: Any) -> bool:
+    """Strict equality requires identical runtime types, unlike Python ``==``.
+
+    This is especially important for ``bool`` (a subclass of ``int``) and
+    ``int``/``float`` values with the same numeric value.
+    """
+    return type(a) is type(b) and a == b
+
+
+def resource_definition_valid(rdef: Any) -> bool:
+    """Reject malformed resource constraints rather than treating them as wildcards.
+
+    ``attrs`` is canonical; ``attributes`` is a supported legacy alias.  A
+    policy must not supply both spellings because either can mask the other.
+    """
     if not isinstance(rdef, dict):
+        return False
+    if "attrs" in rdef and "attributes" in rdef:
+        return False
+    for key in ("attrs", "attributes"):
+        if key in rdef and not isinstance(rdef[key], dict):
+            return False
+    return True
+
+
+def rule_resources_valid(policy: dict[str, Any]) -> bool:
+    """Validate all declared rule resources *before* rule matching or filtering.
+
+    Missing ``resource`` remains an intentional legacy wildcard; an explicit
+    malformed definition does not.  This preflight is required by both the
+    interpreter and compiler to prevent a malformed later rule from being
+    hidden by an earlier permit or action-filtering optimization.
+    """
+    rules = policy.get("rules")
+    if not isinstance(rules, list):
+        return True
+    for rule in rules:
+        if not isinstance(rule, dict):
+            return False
+        if "resource" in rule and not resource_definition_valid(rule["resource"]):
+            return False
+    return True
+
+
+def match_resource(rdef: dict[str, Any], resource: dict[str, Any], *, strict: bool = False) -> bool:
+    if not resource_definition_valid(rdef):
         return False
     if not rdef:
         return True
 
     r_type = rdef.get("type")
     r_id = rdef.get("id")
-    r_attrs = (
-        rdef.get("attrs") or rdef.get("attributes") or {}
-    )  # canonical key: "attrs" ("attributes" supported for backward compatibility)
+    r_attrs = rdef["attrs"] if "attrs" in rdef else rdef.get("attributes", {})
 
     res_type = resource.get("type")
     res_id = resource.get("id")
-    res_attrs = resource.get("attrs") or resource.get("attributes") or {}
 
     # type check
     if r_type is not None:
@@ -90,14 +160,17 @@ def match_resource(rdef: dict[str, Any], resource: dict[str, Any], *, strict: bo
     # id check
     if r_id is not None:
         if strict:
-            if res_id is None or res_id != r_id:
+            if res_id is None or not _strict_equal(res_id, r_id):
                 return False
         else:
             if res_id is None or str(res_id) != str(r_id):
                 return False
 
     # attributes shallow equality / containment
-    if isinstance(r_attrs, dict):
+    if r_attrs:
+        # An explicitly malformed canonical request field may not fall back
+        # to the legacy alias and bypass a required attribute constraint.
+        res_attrs = resource["attrs"] if "attrs" in resource else resource.get("attributes", {})
         if not isinstance(res_attrs, dict):
             return False
         for k, v in r_attrs.items():
@@ -107,14 +180,14 @@ def match_resource(rdef: dict[str, Any], resource: dict[str, Any], *, strict: bo
             if isinstance(v, list):
                 # treat as "one-of"
                 if strict:  # STRICT: no coercion; membership by exact equality
-                    if not any(rv == x for x in v):
+                    if not any(_strict_equal(rv, x) for x in v):
                         return False
                 else:
                     if str(rv) not in {str(x) for x in v}:
                         return False
             else:
                 if strict:  # STRICT: exact equality without str()
-                    if rv != v:
+                    if not _strict_equal(rv, v):
                         return False
                 else:
                     if str(rv) != str(v):
@@ -122,18 +195,40 @@ def match_resource(rdef: dict[str, Any], resource: dict[str, Any], *, strict: bo
     return True
 
 
-def resolve(token: Any, env: dict[str, Any]) -> Any:
-    """Resolve a token; supports {"attr": "a.b.c"} lookups in env."""
+def resolve(token: Any, env: dict[str, Any], *, missing: Any = None) -> Any:
+    """Resolve an ``{"attr": "a.b.c"}`` lookup.
+
+    Missing paths return ``None`` by default for backward compatibility. A
+    caller can supply a private sentinel to distinguish absent attributes from
+    explicitly stored ``None`` (required by the equality operators).
+    """
     if isinstance(token, dict) and "attr" in token:
         path = str(token["attr"]).split(".")
         cur: Any = env
         for p in path:
             if isinstance(cur, dict):
-                cur = cur.get(p)
+                cur = cur.get(p, missing)
             else:
-                cur = getattr(cur, p, None)
+                cur = getattr(cur, p, missing)
+            if cur is missing:
+                return missing
         return cur
     return token
+
+
+def _comparison_values(a: Any, b: Any, env: dict[str, Any], *, strict: bool) -> tuple[Any, Any]:
+    """Reject absent/null operands and type mismatches before == or !=.
+
+    In particular, ``not (missing == value)`` must not turn an invalid
+    comparison into an authorization grant.
+    """
+    left = resolve(a, env, missing=_MISSING)
+    right = resolve(b, env, missing=_MISSING)
+    if left is _MISSING or right is _MISSING or left is None or right is None:
+        raise ConditionTypeError("condition_type_mismatch")
+    if strict and type(left) is not type(right):
+        raise ConditionTypeError("condition_type_mismatch")
+    return left, right
 
 
 def _canon_subject(env: dict[str, Any], override: Any = None) -> str:
@@ -208,10 +303,75 @@ def _parse_dt(x: Any, strict: bool | None = None) -> datetime:
     raise ConditionTypeError("condition_type_mismatch")
 
 
+def _parse_time_operand(expr: Any, env: dict[str, Any], *, strict: bool) -> datetime:
+    """Interpret literal policy timestamps without coercing request attributes.
+
+    A policy expressed as JSON can only contain timestamp *strings*, not
+    datetime objects. In strict mode only explicit ISO-8601 policy literals
+    with timezone information may be parsed. Values resolved from ``attr``
+    must already be aware datetime objects. The lax path is unchanged.
+    """
+    if strict and isinstance(expr, str):
+        try:
+            value = datetime.fromisoformat(expr.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ConditionTypeError("condition_type_mismatch") from exc
+        if value.tzinfo is None:
+            raise ConditionTypeError("condition_type_mismatch")
+        return value
+    return _parse_dt(resolve(expr, env), strict=strict)
+
+
 def _as_collection(x: Any) -> Sequence[Any]:
     if isinstance(x, (list, tuple, set, frozenset)):
         return list(x)
     raise ConditionTypeError("condition_type_mismatch")
+
+
+def condition_operators_valid(condition: Any) -> bool:
+    """Check condition operator names, including unreachable nested expressions.
+
+    This is deliberately an iterative structural preflight: an earlier
+    ``or`` success, an earlier permit, or compiler rule filtering must not
+    hide an unknown operator. Non-mapping literals retain legacy semantics.
+    """
+    pending = [condition]
+    seen: set[int] = set()
+    while pending:
+        current = pending.pop()
+        if not isinstance(current, dict):
+            continue
+        identity = id(current)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        if len(current) != 1:
+            return False
+        operator = next(iter(current))
+        if operator not in _CONDITION_OPERATORS:
+            return False
+        value = current[operator]
+        if operator in ("and", "or"):
+            if not isinstance(value, (list, tuple)):
+                return False
+            pending.extend(value)
+        elif operator == "not":
+            pending.append(value)
+    return True
+
+
+def rule_conditions_valid(policy: dict[str, Any]) -> bool:
+    """Reject unsupported condition operators in every rule of a policy."""
+    rules = policy.get("rules")
+    if not isinstance(rules, list):
+        return True
+    for rule in rules:
+        if not isinstance(rule, dict):
+            return False
+        condition = rule.get("condition")
+        if condition is not None and not condition_operators_valid(condition):
+            return False
+    return True
 
 
 # ------------------------------- conditions -------------------------------
@@ -235,6 +395,10 @@ def eval_condition(cond: Any, env: dict[str, Any], _depth: int = 0) -> bool:
     if not isinstance(cond, dict):
         return bool(cond)
 
+    # An unrecognised operator used to return False; ``not`` then turned it
+    # into True. Reject malformed or ambiguous operator dictionaries outright.
+    if len(cond) != 1:
+        raise ConditionTypeError("unknown_condition_operator")
     strict = _is_strict(env)  # STRICT: read once per condition tree
 
     # ReBAC: relation check
@@ -299,10 +463,12 @@ def eval_condition(cond: Any, env: dict[str, Any], _depth: int = 0) -> bool:
 
     if "==" in cond:
         a, b = cond["=="]
-        return resolve(a, env) == resolve(b, env)
+        left, right = _comparison_values(a, b, env, strict=strict)
+        return left == right
     if "!=" in cond:
         a, b = cond["!="]
-        return resolve(a, env) != resolve(b, env)
+        left, right = _comparison_values(a, b, env, strict=strict)
+        return left != right
 
     if ">" in cond:
         a, b = cond[">"]
@@ -370,23 +536,30 @@ def eval_condition(cond: Any, env: dict[str, Any], _depth: int = 0) -> bool:
 
     if "before" in cond:
         a, b = cond["before"]
-        d1 = _parse_dt(resolve(a, env), strict=strict)  # STRICT: pass mode
-        d2 = _parse_dt(resolve(b, env), strict=strict)
+        d1 = _parse_time_operand(a, env, strict=strict)
+        d2 = _parse_time_operand(b, env, strict=strict)
         return d1 < d2
 
     if "after" in cond:
         a, b = cond["after"]
-        d1 = _parse_dt(resolve(a, env), strict=strict)
-        d2 = _parse_dt(resolve(b, env), strict=strict)
+        d1 = _parse_time_operand(a, env, strict=strict)
+        d2 = _parse_time_operand(b, env, strict=strict)
         return d1 > d2
 
     if "between" in cond:
         a, rng = cond["between"]
-        the_dt = _parse_dt(resolve(a, env), strict=strict)
+        the_dt = _parse_time_operand(a, env, strict=strict)
         rng_val = resolve(rng, env)
         if isinstance(rng_val, (list, tuple)) and len(rng_val) == 2:
-            start = _parse_dt(resolve(rng_val[0], env), strict=strict)
-            end = _parse_dt(resolve(rng_val[1], env), strict=strict)
+            # A literal policy range may contain timezone-qualified ISO strings.
+            # A dynamically resolved range must not launder request strings
+            # into trusted policy literals under strict typing.
+            if isinstance(rng, (list, tuple)):
+                start = _parse_time_operand(rng[0], env, strict=strict)
+                end = _parse_time_operand(rng[1], env, strict=strict)
+            else:
+                start = _parse_dt(rng_val[0], strict=strict)
+                end = _parse_dt(rng_val[1], strict=strict)
             return start <= the_dt <= end
         raise ConditionTypeError("condition_type_mismatch")
 
@@ -394,19 +567,73 @@ def eval_condition(cond: Any, env: dict[str, Any], _depth: int = 0) -> bool:
         subs = cond["and"]
         if not isinstance(subs, Iterable):
             raise ConditionTypeError("condition_type_mismatch")
+        if _depth == 0 and not condition_operators_valid(cond):
+            raise ConditionTypeError("unknown_condition_operator")
         return all(eval_condition(c, env, _depth + 1) for c in subs)
     if "or" in cond:
         subs = cond["or"]
         if not isinstance(subs, Iterable):
             raise ConditionTypeError("condition_type_mismatch")
+        if _depth == 0 and not condition_operators_valid(cond):
+            raise ConditionTypeError("unknown_condition_operator")
         return any(eval_condition(c, env, _depth + 1) for c in subs)
     if "not" in cond:
+        if _depth == 0 and not condition_operators_valid(cond):
+            raise ConditionTypeError("unknown_condition_operator")
         return not eval_condition(cond["not"], env, _depth + 1)
 
-    return False
+    raise ConditionTypeError("unknown_condition_operator")
 
 
 # ------------------------------- evaluation -------------------------------
+
+
+def rule_effects_valid(policy: dict[str, Any]) -> bool:
+    """Check every declared rule effect before any rule may grant access.
+
+    An invalid rule poisons the whole policy, even if its action would not
+    match the current request. A compiled policy must use the same semantics
+    as the interpreter, which otherwise might filter the bad rule out.
+    """
+    rules = policy.get("rules")
+    if not isinstance(rules, list):
+        return True  # Non-list rules are handled as no-match by evaluate().
+    for rule in rules:
+        if not isinstance(rule, dict):
+            return False
+        effect = rule.get("effect")
+        if not isinstance(effect, str) or effect.lower() not in ("permit", "deny"):
+            return False
+    return True
+
+
+def _deny_http_challenge(obligations: Any, env: dict[str, Any]) -> str | None:
+    """Extract a pure authentication hint from a *matched* deny rule.
+
+    This is metadata, not execution of deny obligations. No user-provided
+    handler or custom obligation checker is invoked for denied decisions.
+    Only ``http_challenge`` with explicit ``on: deny`` is recognised.
+    """
+    if not isinstance(obligations, list):
+        return None
+    for ob in obligations:
+        if not isinstance(ob, dict):
+            continue
+        if ob.get("on") != "deny" or ob.get("type") != "http_challenge":
+            continue
+        condition = ob.get("condition")
+        if condition is not None:
+            try:
+                if not eval_condition(condition, env):
+                    continue
+            except (ConditionTypeError, ConditionDepthError):
+                # The policy already denies. Malformed challenge metadata may
+                # not turn that deny into an access grant or a false challenge.
+                continue
+        attrs = ob.get("attrs")
+        scheme = str(attrs.get("scheme", "")).lower() if isinstance(attrs, dict) else ""
+        return f"http_{scheme}" if scheme in {"basic", "bearer", "digest"} else "http_auth"
+    return None
 
 
 def evaluate(
@@ -428,10 +655,43 @@ def evaluate(
     permit_rule_id: str | None = None
     deny_rule_id: str | None = None
     permit_obligations: list[dict[str, Any]] = []
+    deny_rule_obligations: Any = []
 
     # Trace: only allocate when explain mode is active (zero cost otherwise).
     collect_trace: bool = bool(env.get("__explain__"))
     trace: list[dict[str, Any]] | None = [] if collect_trace else None
+
+    # Validate the *entire* policy before matching or short-circuiting.
+    # Missing/invalid effects must never become an implicit permit.
+    if not rule_effects_valid(policy):
+        return {
+            "decision": "deny",
+            "reason": "invalid_effect",
+            "rule_id": None,
+            "last_rule_id": None,
+            "obligations": [],
+            "trace": trace,
+        }
+
+    if not rule_resources_valid(policy):
+        return {
+            "decision": "deny",
+            "reason": "invalid_resource",
+            "rule_id": None,
+            "last_rule_id": None,
+            "obligations": [],
+            "trace": trace,
+        }
+
+    if not rule_conditions_valid(policy):
+        return {
+            "decision": "deny",
+            "reason": "invalid_condition",
+            "rule_id": None,
+            "last_rule_id": None,
+            "obligations": [],
+            "trace": trace,
+        }
 
     rules = policy.get("rules") or []
     if not isinstance(rules, list):
@@ -446,7 +706,7 @@ def evaluate(
 
     for rule in rules:
         rid = rule.get("id") or ""
-        rule_effect: Effect = (rule.get("effect") or "permit").lower()
+        rule_effect: Effect = rule["effect"].lower()
 
         if not match_actions(rule, env.get("action") or ""):
             reason = "action_mismatch"
@@ -546,6 +806,8 @@ def evaluate(
 
         rule_obl = rule.get("obligations") or []
         last_rule_id = rid
+        if rule_effect == "deny":
+            deny_rule_obligations = rule_obl
 
         if algo == "first-applicable":
             decision = rule_effect
@@ -606,7 +868,11 @@ def evaluate(
             decision = "deny"
             # keep reason gathered during iteration
 
-    return {
+    # Denied requests cannot carry executable obligations. The only hint
+    # permitted from an explicit deny is a pure, machine-readable challenge.
+    if decision == "deny":
+        obligations = []
+    result = {
         "decision": decision,
         "reason": reason,
         "rule_id": last_rule_id,
@@ -614,6 +880,11 @@ def evaluate(
         "obligations": obligations,
         "trace": trace,
     }
+    if decision == "deny" and reason == "explicit_deny":
+        challenge = _deny_http_challenge(deny_rule_obligations, env)
+        if challenge is not None:
+            result["challenge"] = challenge
+    return result
 
 
 # Backwards-compatible alias

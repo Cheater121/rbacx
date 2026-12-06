@@ -22,7 +22,7 @@ def test_http_load_returns_cached_on_304(monkeypatch):
     fake_requests = types.SimpleNamespace(get=fake_get)
     monkeypatch.setitem(sys.modules, "requests", fake_requests)
 
-    src = HTTPPolicySource("http://example/policy.json")
+    src = HTTPPolicySource("http://example/policy.json", block_private_ips=False)
     # Pre-fill cache so the 304 branch returns it
     src._policy_cache = {"cached": True}
 
@@ -60,7 +60,7 @@ def test_http_load_etag_headers_exception_is_caught(monkeypatch):
         httpmod, "parse_policy_text", lambda text, **kw: {"ok": "parsed"}, raising=True
     )
 
-    src = HTTPPolicySource("http://example/policy.yaml")
+    src = HTTPPolicySource("http://example/policy.yaml", block_private_ips=False)
     out = src.load()
     assert out == {"ok": "parsed"}  # load proceeds despite header exception
 
@@ -107,7 +107,7 @@ def test_http_load_json_non_dict_then_content_type_raises_and_empty_body(monkeyp
 
     monkeypatch.setattr(httpmod, "parse_policy_text", fake_parse, raising=True)
 
-    src = HTTPPolicySource("http://example/whatever")
+    src = HTTPPolicySource("http://example/whatever", block_private_ips=False)
     out = src.load()
 
     assert out == {"ok": True}
@@ -132,7 +132,7 @@ def test_http_load_json_fast_path_success_updates_cache_and_returns(monkeypatch)
     fake_requests = types.SimpleNamespace(get=fake_get)
     monkeypatch.setitem(sys.modules, "requests", fake_requests)
 
-    src = HTTPPolicySource("http://example/policy.json")
+    src = HTTPPolicySource("http://example/policy.json", block_private_ips=False)
     out = src.load()
     # Returned as-is and cached internally
     assert out == {"k": "v"}
@@ -170,7 +170,7 @@ def test_http_load_content_type_none_without_exception(monkeypatch):
 
     monkeypatch.setattr(httpmod, "parse_policy_text", fake_parse, raising=True)
 
-    src = HTTPPolicySource("http://example/policy.yaml")
+    src = HTTPPolicySource("http://example/policy.yaml", block_private_ips=False)
     out = src.load()
 
     assert out == {"ok": True}

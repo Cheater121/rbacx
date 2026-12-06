@@ -13,7 +13,10 @@ class RbacxMiddleware:
 
     Modes:
       - "inject": only injects guard into scope.
-      - "enforce": evaluates access for HTTP requests when build_env is provided.
+      - "enforce" (default): evaluates access for HTTP requests. A callable
+        `build_env` is required at construction time.
+
+    Non-HTTP scopes (e.g. WebSocket) are not authorized by this middleware.
 
     Security:
       - Does not leak denial reasons in the response body.
@@ -29,6 +32,11 @@ class RbacxMiddleware:
         build_env: EnvBuilder | None = None,
         add_headers: bool = False,
     ) -> None:
+        if mode not in ("enforce", "inject"):
+            raise ValueError("mode must be 'enforce' or 'inject'")
+        if mode == "enforce" and not callable(build_env):
+            raise ValueError("build_env must be callable in enforce mode")
+
         self.app = app
         self.guard = guard
         self.mode = mode
@@ -39,9 +47,12 @@ class RbacxMiddleware:
         # Always inject the guard for downstream usage
         scope["rbacx_guard"] = self.guard
 
-        # Enforce only for HTTP, only when env builder is provided
-        if scope.get("type") == "http" and self.mode == "enforce" and self.build_env is not None:
-            subject, action, resource, context = self.build_env(scope)
+        # Fail closed even if a caller mutates build_env after initialization.
+        if scope.get("type") == "http" and self.mode == "enforce":
+            builder = self.build_env
+            if not callable(builder):
+                raise RuntimeError("build_env is unavailable in enforce mode")
+            subject, action, resource, context = builder(scope)
             decision = await self.guard.evaluate_async(subject, action, resource, context)
             if not decision.allowed:
                 headers: list[tuple[bytes, bytes]] = []

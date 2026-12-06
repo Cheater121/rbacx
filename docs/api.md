@@ -112,8 +112,8 @@ Fields returned by all `Guard.evaluate*` methods:
 |---|---|---|
 | `allowed` | `bool` | Whether access is granted |
 | `effect` | `str` | Declared effect: `"permit"` or `"deny"` |
-| `obligations` | `List[Dict]` | Obligations from the matched rule |
-| `challenge` | `str \| None` | Machine-readable auth challenge (e.g. `"mfa"`) |
+| `obligations` | `List[Dict]` | Obligations to execute only for a successful permit; **always `[]` on deny** |
+| `challenge` | `str \| None` | Machine-readable auth hint (e.g. `"mfa"` after a failed permit, or `"http_bearer"` from an explicit deny) |
 | `rule_id` | `str \| None` | ID of the matched rule |
 | `policy_id` | `str \| None` | ID of the matched policy (policy sets only) |
 | `reason` | `str \| None` | Why the decision was made — see [Reasons](reasons.md) |
@@ -198,7 +198,7 @@ def evaluate_batch_sync(
 **Guarantees**
 
 * Results are in the **same order** as the input.
-* Requests run **concurrently** via `asyncio.gather` — total time equals the slowest check.
+* Asynchronous checks run **concurrently** via `asyncio.gather`; total latency depends on the underlying providers, scheduling and timeouts.
 * Empty input returns `[]` immediately.
 * `timeout` bounds total wall-clock time; raises `asyncio.TimeoutError` on expiry.
 * All DI hooks (metrics, logger, cache, obligations, handlers) apply per request.
@@ -222,7 +222,7 @@ guard.register_obligation_handler("require_mfa", check_mfa)
 **Signature**
 
 ```python
-guard.register_obligation_handler(obligation_type: str, handler: Callable) -> None
+guard.register_obligation_handler("require_mfa", check_mfa)
 ```
 
 Handler signature: `(decision: Decision, context: Context) -> None` — sync or async.

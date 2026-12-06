@@ -1,6 +1,10 @@
 # Running the examples (Django, DRF, FastAPI, Flask, Litestar)
 
-This guide shows how to run **all** demo apps under `examples/`, exactly as implemented in the sources.
+This guide covers the web demo apps. Other runnable scripts live under `examples/` (see below).
+
+**Security:** request headers such as `X-Role` and `X-User` are untrusted in
+production; demo apps use them solely to simulate authentication. Never
+publish these demos as production authorization services.
 
 - `examples/django_demo` — plain Django
 - `examples/drf_demo` — Django REST Framework
@@ -8,21 +12,21 @@ This guide shows how to run **all** demo apps under `examples/`, exactly as impl
 - `examples/flask_demo` — Flask
 - `examples/litestar_demo` — Litestar
 
-## Install from PyPI (extras)
+## Get the demo sources and install dependencies
 
-Install only what you need via extras from PyPI (no editable install):
+The `examples/`, `deploy/` and `bench/` folders live **in the GitHub
+repository**, not inside the published PyPI wheel. Clone the repository and
+run all commands below from its root:
 
 ```bash
-# choose one or more:
-pip install rbacx[adapters-drf]
-pip install rbacx[adapters-fastapi]
-pip install rbacx[adapters-flask]
-pip install rbacx[adapters-litestar]
-# or everything used by the examples:
-pip install rbacx[examples]
+git clone https://github.com/Cheater121/rbacx.git
+cd rbacx
+python -m pip install -e ".[examples,ai,rebac-openfga,rebac-spicedb]"
 ```
 
-> Depending on your shell you may need quotes: `pip install "rbacx[adapters-drf]"`.
+Alternatively, after cloning, install a published `rbacx` distribution and
+only the extras required by the demo you want to run. These applications are
+**development demonstrations** and not deployment templates for production.
 
 ---
 
@@ -40,7 +44,7 @@ curl -i http://127.0.0.1:8000/doc
 - `GET /health` → `{"ok": true}`
 - `GET /doc` → JSON decision result:
   - Allowed: `{ "allowed": true, "docs": ["doc-1", "doc-2"] }`
-  - Denied: `{ "allowed": false, "reason": "..." }` (HTTP 403)
+  - Denied: HTTP 403, returned by the Django authorization decorator (the view body is not executed)
 
 The demo uses a tiny in-repo guard (see `rbacx_demo/rbacx_factory.py`). The `docs` view normalizes a decision-like object and returns JSON accordingly.
 
@@ -133,7 +137,7 @@ uvicorn examples.ai_fastapi_demo.app:app --reload --port 8010
 **Endpoints**
 
 - `GET /ping` → health check (no auth)
-- `GET /policy` → shows the active policy (generated or fallback)
+- `GET /policy` → returns 404 by default; enable only with `RBACX_DEMO_SHOW_POLICY=1` for local debugging
 - `GET /documents` → viewer role or higher
 - `GET /documents/{id}` → viewer role or higher
 - `POST /documents` → editor role or higher
@@ -142,7 +146,7 @@ uvicorn examples.ai_fastapi_demo.app:app --reload --port 8010
 **Test:**
 
 ```bash
-curl http://127.0.0.1:8010/policy
+curl http://127.0.0.1:8010/policy  # 404 unless RBACX_DEMO_SHOW_POLICY=1
 curl -H "X-Role: viewer" http://127.0.0.1:8010/documents            # 200
 curl -H "X-Role: viewer" -X POST http://127.0.0.1:8010/documents    # 403
 curl -H "X-Role: editor" -X POST http://127.0.0.1:8010/documents    # 200
@@ -150,7 +154,11 @@ curl -H "X-Role: admin"  http://127.0.0.1:8010/reports/monthly      # 200
 ```
 
 If `RBACX_AI_API_KEY` is not set the app starts with a built-in fallback
-policy so it remains fully functional without an LLM configured.
+policy so it remains fully functional without an LLM configured. Generated
+policies must also pass trusted `SecurityCase` assertions; a rejected policy
+never replaces the fallback. `X-Role` is **not authentication**. A request without `X-Role`
+has no demo roles and is denied for protected routes. Debug
+policy disclosure is disabled by default (do not enable on public interfaces).
 
 ---
 
@@ -182,7 +190,7 @@ shorthand instead of a verbose `hasAny` condition.
 ## Notes
 
 - Authorization failures generally return **403** with a short JSON body. If your decision includes an **authentication challenge** (e.g., MFA required), returning **401** with an appropriate `WWW-Authenticate` or custom challenge header may be more appropriate. See **Mapping Decision reasons to HTTP responses**.
-- Only the FastAPI and Flask demos read `X-User`; DRF uses `request.user`; Django demo uses a hard-coded demo subject with the `demo_user` role.
+- FastAPI, Flask and the synchronous Django demo read `X-User`; DRF uses `request.user`; the async Django demo accepts `X-Role` purely for illustration.
 
 
 ### YAML policies
@@ -193,3 +201,24 @@ You can also try YAML policies:
 rbacx lint --policy examples/policies/ok_policy.yaml
 rbacx lint --policy examples/policies/bad_policy.yaml
 ```
+
+### Standalone policy and ReBAC scripts
+
+From the repository root (with RBACX installed):
+
+```bash
+python examples/basic_quickstart.py
+python examples/conditions_time.py
+python examples/hotreload_file.py
+python examples/policyset.py
+python examples/rebac/rebac_local_demo.py
+python examples/rebac/rebac_local_demo_with_helper.py
+python examples/rebac/rebac_more_realistic_demo.py
+```
+
+`conditions_time.py` passes a timezone-aware `datetime` as a request attribute,
+as required by RBACX 2.0.0 strict comparisons. The example policy itself
+uses JSON-compatible ISO-8601 timestamp literals.
+
+The standalone AI demo requires `RBACX_AI_API_KEY` and a user-provided
+`openapi.json`; it will not contact an LLM without the environment variable.

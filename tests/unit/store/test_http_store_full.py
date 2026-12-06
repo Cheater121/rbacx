@@ -23,7 +23,7 @@ def test_http_json_path_sets_etag_case_insensitive(monkeypatch):
     req_mod = types.SimpleNamespace(get=fake_get)
     monkeypatch.setitem(sys.modules, "requests", req_mod)
 
-    src = HTTPPolicySource("http://example/policy.json")
+    src = HTTPPolicySource("http://example/policy.json", block_private_ips=False)
     data = src.load()
     assert data == {"ok": True}
     # ETag should be captured even if headers used lowercase
@@ -46,7 +46,7 @@ def test_http_yaml_uses_content_bytes_when_no_text(monkeypatch):
     req_mod = types.SimpleNamespace(get=fake_get)
     monkeypatch.setitem(sys.modules, "requests", req_mod)
 
-    src = HTTPPolicySource("http://example/policy.yaml")
+    src = HTTPPolicySource("http://example/policy.yaml", block_private_ips=False)
     data = src.load()
     assert data.get("rules") == []
     # ETag absent -> still fine
@@ -69,7 +69,9 @@ def test_http_304_not_modified_returns_empty_when_etag_present(monkeypatch):
     req_mod = types.SimpleNamespace(get=fake_get)
     monkeypatch.setitem(sys.modules, "requests", req_mod)
 
-    src = HTTPPolicySource("http://example/policy.json", headers={"X": "Y"})
+    src = HTTPPolicySource(
+        "http://example/policy.json", headers={"X": "Y"}, block_private_ips=False
+    )
     # seed etag to enable 304 path
     src._etag = 'W/"seed"'
     out = src.load()
@@ -95,7 +97,7 @@ def test_http_json_method_failure_falls_back_to_text(monkeypatch):
     req_mod = types.SimpleNamespace(get=fake_get)
     monkeypatch.setitem(sys.modules, "requests", req_mod)
 
-    src = HTTPPolicySource("http://example/p.json")
+    src = HTTPPolicySource("http://example/p.json", block_private_ips=False)
     out = src.load()
     assert out.get("rules") == []
     assert src.etag() == "E"
@@ -104,7 +106,7 @@ def test_http_json_method_failure_falls_back_to_text(monkeypatch):
 def test_http_missing_requests_raises_runtimeerror(monkeypatch):
     # Simulate requests not installed
     monkeypatch.setitem(sys.modules, "requests", None)
-    src = HTTPPolicySource("http://example/p.json")
+    src = HTTPPolicySource("http://example/p.json", block_private_ips=False)
     with pytest.raises(RuntimeError):
         src.load()
 
@@ -125,6 +127,6 @@ def test_http_raise_for_status_propagates(monkeypatch):
     req_mod = types.SimpleNamespace(get=fake_get)
     monkeypatch.setitem(sys.modules, "requests", req_mod)
 
-    src = HTTPPolicySource("http://example/p.json")
+    src = HTTPPolicySource("http://example/p.json", block_private_ips=False)
     with pytest.raises(HTTPError):
         src.load()

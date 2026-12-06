@@ -1,9 +1,183 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+All notable changes to this project are documented here. RBACX follows
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html) and the
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
-This project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+## 2.0.0 — Unreleased (release preparation)
+
+
+**A security-focused major version.** RBACX 2.0.0 makes malformed authorization
+policies and failed security checks deny access instead of allowing an accidental
+permit. Some applications that relied on permissive parsing or mutable policy
+objects will need changes. See the [1.x → 2.0 migration guide](docs/migration_1_to_2.md)
+before deployment. **This version has not yet been published.**
+
+### Breaking changes and security fixes
+
+- **Validate policies before activating them.** `Guard` validates the policy at
+  construction and replacement by default. An invalid initial policy raises
+  `PolicyValidationError`; a rejected update sets `policy_state="INVALID"` and
+  denies requests by default. Applications that intentionally need to retain
+  the last good policy can explicitly opt into `on_invalid_policy="keep_last_valid"`.
+  The empty `{}` bootstrap policy remains supported and denies all access.
+- **Require explicit rule effects.** Every rule must declare `effect` as `permit`
+  or `deny`. Missing or malformed effects can no longer implicitly authorize;
+  malformed combining algorithms, resource selectors and condition operators
+  fail closed across nested PolicySets and compiled evaluation.
+- **Use strict type matching by default.** `Guard(policy)` now sets
+  `strict_types=True`, rather than the 1.x lax default. Equality requires the
+  same Python type (`True` is not `1`, `1` is not `1.0`); resource selectors do
+  not stringify types, and time operators require aware `datetime` request
+  attributes; timezone-qualified ISO literals in JSON policies still work.
+  Existing applications can explicitly use `Guard(policy, strict_types=False)`
+  for legacy type handling. The AI security-case gate follows the new default.
+- **Protect HTTP policy loading from SSRF by default.**
+  `HTTPPolicySource(block_private_ips=True)` is now the default in 2.0.0,
+  replacing the 1.x default of `False`. It blocks private/loopback/link-local
+  IP destinations (including DNS-resolved hosts), prevents DNS rebinding by
+  validating addresses at the socket, disallows ambient proxies and enforces
+  same-origin redirects. **Existing intranet policy sources may fail to load.**
+  Set `block_private_ips=False` explicitly **only** for trusted private
+  endpoints with appropriate TLS and egress controls. See the
+  [migration guide](docs/migration_1_to_2.md#critical-defaults-changed-in-200).
+- **Close unsafe ABAC comparisons.** Equality/inequality involving missing or
+  null operands no longer authorizes in **either** mode. Explicitly choosing
+  lax typing does not restore unsafe missing-value comparisons.
+- **Enforce obligations on error.** Exceptions in sync/async obligation checkers,
+  invalid step-up/reauthentication values and erroneous conditional obligations
+  no longer leave the request permitted. An unfulfilled requirement denies the
+  request and can produce an authentication challenge.
+- **Keep denied decisions free of executable obligations.** `Decision.obligations`
+  is always empty on a final deny. An explicit deny rule can provide safe
+  authentication metadata via `Decision.challenge`, but denial does not run
+  registered obligation handlers or custom checkers. Update PEP integrations
+  that previously inspected deny-side obligation lists.
+- **Protect policy snapshots.** `Guard` holds defensive policy copies;
+  mutating a dict supplied earlier or `guard.policy` no longer changes live
+  decisions. Use `guard.set_policy()` to publish and invalidate a new revision.
+- **Require explicit ASGI enforcement configuration.** The default
+  `RbacxMiddleware(mode="enforce")` requires a callable `build_env` and rejects
+  unsafe configurations at startup. Injection-only apps must explicitly choose
+  `mode="inject"`; WebSocket scopes are not enforced by this HTTP middleware.
+- **Make audit redaction fail safely.** Invalid redactions and serialization
+  failures no longer leak the original request environment; list index growth
+  is bounded. Validate log and audit-sink configuration during migration.
+- **Enforce caveats on inherited local ReBAC relations.** Caveated
+  object-to-object edges are checked before traversing a `TupleToUserset`.
+  Inherited permissions without a satisfied caveat are denied.
+
+### New security and reliability controls
+
+- **Expose documented root subpackages consistently.** After a fresh
+  `import rbacx`, `rbacx.adapters`, `rbacx.storage`, and
+  `rbacx.obligations` are available as promised by `API_STABILITY.md`.
+  The release test now verifies imports in an isolated Python process.
+
+- **Secure local demo deployment settings.** Compose demo ports bind to loopback;
+  the metrics stack requires an explicit Grafana admin password. The FastAPI AI
+  demo hides the debug policy endpoint and denies role-less requests by default;
+  generated policy updates require trusted `SecurityCase` checks.
+
+- **Policy freshness:** `HotReloader(max_staleness=seconds)` optionally denies
+  after an upstream policy has gone unconfirmed for too long. Source outages
+  and malformed updates are treated distinctly; default availability behavior
+  is preserved unless stricter options are enabled.
+- **Observable reload health:** immutable `HotReloader.diagnostics` exposes
+  safe counters, retry information and `ACTIVE` / `STALE` / `INVALID` states.
+  An opt-in `PrometheusReloadCollector` provides corresponding metrics without
+  exposing URLs, ETags, policy data or exception contents.
+- **Safe local ReBAC traversal:** the graph checker uses a bounded `deque`
+  traversal with deduplication, `max_fanout` and `max_queue` budgets; exhaustion
+  rejects access rather than authorizing on a truncated search.
+- **ReBAC decision-cache revocation:** cross-request caching with a relationship
+  checker remains disabled by default. Applications with a strongly consistent
+  shared ACL revision source can explicitly enable revision-scoped caching via
+  `Guard(acl_revision=...)`; unavailable or changing revisions deny safely.
+- **Opaque cache keys:** decision-cache keys contain HMAC-SHA256 digests, not
+  plaintext subject/resource IDs or request attributes. Each `Guard` has a
+  private key namespace. Cached values are **not** encrypted.
+- **HTTP policy source SSRF implementation:** protected transport validates
+  DNS addresses at socket connection time and pins the destination. An
+  explicit `block_private_ips=False` preserves the old transport for trusted
+  intranet sources; see the breaking default above.
+- **Reliable hot reload:** HTTP ETag checks now poll the upstream source;
+  rejected policy revisions do not advance accepted ETags. Synchronous file,
+  S3 and HTTP I/O is offloaded for async reloads. Background worker shutdown
+  avoids holding the reload lock while joining threads.
+- **Safer Starlette and Django integration:** async Starlette guards prefer
+  native asynchronous authorization (legacy sync calls are offloaded), and
+  denial bodies do not expose internal policy reasons. Django async middleware
+  uses supported coroutine markers across Python 3.10–3.13.
+
+### AI policy authoring
+
+- **Respect OpenAPI authentication metadata** for OpenAPI 3.x and Swagger 2.0,
+  including operation overrides and anonymous alternatives; malformed
+  declarations are rejected.
+- **Reduce prompt-injection exposure:** only bounded, allowlisted OpenAPI data
+  enters generation prompts. Untrusted tag/path text and caller context are
+  treated as data, and unsafe inputs are rejected. This is not a guarantee of
+  semantic correctness of an LLM-generated policy.
+- **Optional semantic acceptance gate:** `security_cases` on
+  `AIPolicy.from_schema()` and `refine_policy()` checks developer-specified
+  permit/deny examples with `Guard`. Unsafe candidates raise
+  `PolicySecurityError`; failed refinements cannot mutate the accepted policy.
+- The `ai` extra includes all default structural-validation dependencies.
+
+### Developer experience, testing and distribution
+
+- **Fix and test repository demos for 2.0.0.** Correct strict time comparisons,
+  Litestar middleware registration and startup, Django async coroutine marking,
+  OpenFGA relationship tuples and benchmark inputs. Add runnable regression
+  tests and clarify source checkout requirements for example scripts.
+
+- **Standardized license metadata:** project metadata declares SPDX `MIT` with
+  a bundled `LICENSE` file (PEP 639). The release artifact audit now fails if
+  wheel/sdist license metadata or the wheel license file is missing.
+
+- Bundled JSON Schema now agrees with supported wildcard resource selectors,
+  legacy `attributes` alias, named child policies and recursively nested
+  PolicySets. Rule effects and actions remain required.
+- Added property-based authorization tests, with Hypothesis shrinking, for
+  compiled/interpreted equivalence, ABAC edge cases, PolicySets and ReBAC.
+- Added required live integration checks for Redis, OpenFGA, SpiceDB and an
+  S3-compatible test server, separate from ordinary service-free unit tests.
+- Required CI across Python 3.10–3.13 includes Ruff, Mypy, no skipped/xfail
+  tests, and 100% *measured* line/branch coverage. The 78 historically excluded
+  `pragma: no cover` locations remain tracked and are not included in that
+  metric; no new exclusions are allowed without review.
+- Release archives exclude interpreter bytecode from both source and wheel
+  distributions, including when tests have already produced `__pycache__`.
+  AI prompt resources use explicit package-data patterns. Artifacts are checked
+  for required runtime assets, correct metadata and safe archive paths. Wheel
+  metadata checks accept both CRLF and LF header line endings, including on
+  Windows. PyPI publication
+  through GitHub Releases is now gated on CI and tag/package version agreement.
+- Reconciled quickstarts and provider documentation with the actual
+  `Guard`, OpenFGA and SpiceDB APIs. Added runnable examples and a CI audit
+  for release versions, documentation links, anchors, Python syntax and
+  imported symbols. Importing the optional SpiceDB provider without its
+  extras now remains safe; constructing the checker reports the missing extra.
+- Improved diagnostics, policy authoring guides, migration instructions and
+  examples. Fixed non-deterministic concurrent-test assumptions without
+  changing the production `Guard` behavior.
+
+### Upgrade checklist
+
+1. Run `rbacx validate` and `rbacx lint` against **every** deployed policy,
+   including recursively nested PolicySets; explicitly add missing effects.
+2. Test tenant isolation, ownership, reauthentication and deny challenges under
+   the new fail-closed behavior; pay attention to missing/null ABAC attributes.
+3. Replace in-place policy mutations with `set_policy()` and make ASGI
+   injection-only middleware explicitly use `mode="inject"`.
+4. Review **both new 2.0.0 secure defaults**: `strict_types=True` and
+   `HTTPPolicySource(block_private_ips=True)`; private network policy URLs now
+   require an explicit opt-out. Review HotReloader source-error/freshness
+   policies, ReBAC ACL revisions, and external-cache privacy.
+5. Roll out with application-specific authorization regression tests and
+   monitor deny rates and policy reload state. See the full
+   [migration guide](docs/migration_1_to_2.md).
 
 ## 1.18.0 — 2026-04-12
 
@@ -399,87 +573,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   installation, provider setup, all three public methods with examples,
   `safe_mode` pipeline diagram, `PolicyResult` field reference, and exception
   handling guide.
-
-## 1.9.5 — 2026-03-28
-
-**Fixed**
-
-* `store/http_store.py` — **security: missing TLS verification and SSRF
-  exposure in `HTTPPolicySource`** ([#security]).
-
-  `HTTPPolicySource` made no attempt to validate the target URL and forwarded
-  no security configuration to `requests.get`, leaving three attack surfaces
-  open:
-
-  1. **No SSL verification control.** `requests.get` was always called
-     without a `verify` argument, so the underlying `requests` default applied
-     (usually `True`, but easy to break with environment variables or session
-     overrides).  There was no way for callers to explicitly enforce or
-     disable certificate verification.
-
-  2. **No SSRF protection.** Any URL could be supplied, including
-     `http://169.254.169.254/...` (AWS EC2 metadata), `http://127.0.0.1/...`,
-     or internal RFC-1918 addresses.  An attacker who can influence the
-     configured policy URL could redirect the host process to internal
-     endpoints.
-
-  3. **No scheme whitelist.** Schemes such as `file://` or `ftp://` were
-     accepted silently and passed to `requests`, leading to unexpected
-     behaviour.
-
-  **New constructor parameters (all keyword-only, fully backward-compatible):**
-
-  | Parameter | Default | Description |
-  |-----------|---------|-------------|
-  | `verify_ssl` | `True` | Passed as `verify=` to `requests.get` |
-  | `timeout` | `5.0` | Request timeout in seconds (was hard-coded) |
-  | `allow_redirects` | `True` | Passed as `allow_redirects=` to `requests.get` |
-  | `allowed_schemes` | `("http", "https")` | URL scheme whitelist; raise `ValueError` at construction for other schemes |
-  | `block_private_ips` | `False` | When `True`, raise `ValueError` if the URL host is a numeric private/loopback/link-local IP (SSRF guard) |
-
-  The `_validate_url` method and `_is_private_ip` helper are called once at
-  construction time so invalid configurations are caught eagerly.  `timeout`
-  is now an instance attribute instead of a magic literal in `load()`.
-
-  **Hostname literals** (e.g. `"localhost"`) are intentionally **not** blocked
-  by `block_private_ips` — DNS resolution at validation time introduces a
-  TOCTOU race and is out of scope.  Use network-level controls or a custom
-  `requests.Session` with hostname-aware resolvers for full hostname-based
-  SSRF protection.
-
-  Existing tests updated to accept `**_kwargs` in `fake_get` stubs.
-  Regression tests added in
-  `tests/unit/store/test_http_store_security.py` (54 test cases).
-
-## 1.9.4 — 2026-03-28
-
-**Fixed**
-
-* `core/policy.py` — **security: DoS via unbounded recursion in condition
-  evaluation** ([#security]).
-
-  `eval_condition` evaluates `and`, `or`, and `not` operators by recursing
-  into their sub-conditions without any depth limit.  A policy loaded from an
-  untrusted external source (HTTP, S3) could contain thousands of nested
-  operators, exhaust the Python call stack, and crash the process with an
-  unhandled `RecursionError`.
-
-  The fix introduces:
-
-  * `ConditionDepthError` — a new exception raised when `and`/`or`/`not`
-    nesting exceeds `MAX_CONDITION_DEPTH` (default **50**, well above any
-    legitimate use case while remaining far below the Python recursion limit).
-  * A `_depth: int = 0` internal counter added to `eval_condition`'s
-    signature and propagated at all three recursive call sites.
-  * Fail-closed handling in `evaluate()`: a rule whose condition exceeds the
-    depth limit is treated as a non-match (`continue`); `reason` is set to
-    `"condition_depth_exceeded"`.  The exception is never surfaced to the
-    caller and never produces a `permit` decision.
-
-  Regression tests added in
-  `tests/unit/core/test_policy_condition_depth.py`
-  (17 test cases covering all three operators, the exact limit boundary,
-  500-level nesting, and fail-closed engine behaviour).
 
 ## 1.9.5 — 2026-03-28
 

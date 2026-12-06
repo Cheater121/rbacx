@@ -10,6 +10,16 @@ class PolicySource(Protocol):
 
 **Built-ins:** File, HTTP (sync), and S3 (sync) sources already ship with RBACX. But you can write your own — including **async** sources. This page keeps **one small example** (in-memory) and focuses on **how to design your own** source robustly.
 
+In `await HotReloader.check_and_reload_async()`, native coroutine methods
+(`async def etag/load`) execute on the event loop. Regular synchronous methods
+execute in an asyncio worker thread, even when they return awaitables; any
+returned awaitable is subsequently awaited on the event loop. Ensure sync
+sources are thread-safe (or serialize access yourself). Construction inside
+an event loop defers the initial sync ETag probe until the first async check;
+`check_and_reload()` remains a blocking synchronous API and should not be
+called from async handlers.
+
+
 ---
 
 ## Minimal in-memory source
@@ -50,6 +60,7 @@ reloader = HotReloader(guard, src, initial_load=True)  # loads immediately when 
 
   * Return a value that changes **only** when the policy changes (hash, version id, last-modified, etc.).
   * Prefer values your backend already guarantees (e.g., HTTP `ETag`, S3 `VersionId`). If not available, compute one (e.g., hash) in `load()` and cache it. For HTTP, `ETag` and conditional requests (`If-None-Match` → `304 Not Modified`) minimize transfer and are standard practice.
+  * **Cached vs live ETag matters:** when `etag()` merely returns a value cached by `load()`, declare `etag_requires_load = True` on your source. `HotReloader` will call `load()` every poll and then compare ETags; otherwise it expects `etag()` to probe upstream for changes. This also applies to the async HTTP example below.
 
 * **Deterministic `load()`**
 
@@ -65,7 +76,7 @@ reloader = HotReloader(guard, src, initial_load=True)  # loads immediately when 
 
   * Verify payload integrity when possible (signed artifact, checksum, or versioned objects).
   * Secure transport: TLS; consider **mTLS / pinning** for internal services.
-  * For the built-in `HTTPPolicySource`, use `verify_ssl=True` (default), `allowed_schemes=("https",)`, and `block_private_ips=True` in production. See [Policy stores](policy_stores.md) for the full parameter reference.
+  * For the built-in `HTTPPolicySource`, use `verify_ssl=True` (default), `allowed_schemes=("https",)`, and `block_private_ips=True` (the 2.0 default) in production. In protected mode, destinations are checked at TCP connect time, including DNS names and redirects; use egress firewalls as additional defense. See [Policy stores](policy_stores.md) for the full parameter reference.
   * For HTTP caches/validators, see HTTP semantics (RFC 9110) for strong/weak validators and conditional requests.
 
 * **Sensible defaults**
@@ -103,6 +114,9 @@ class AsyncHTTPPolicySource(PolicySource):
     - Uses conditional requests (If-None-Match) to avoid re-downloading unchanged payloads.
     - Applies capped exponential backoff with jitter on transient errors.
     """
+
+    # etag() is cached after the first fetch; reloader must poll via load().
+    etag_requires_load = True
 
     def __init__(
         self,

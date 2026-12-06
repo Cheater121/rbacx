@@ -13,10 +13,12 @@ class BoomObligations:
         raise RuntimeError("boom")
 
 
-def test_obligations_exception_is_swallowed_and_allows():
+def test_obligations_exception_is_fail_closed():
     g = Guard(_policy_permit(), obligation_checker=BoomObligations())
     d = g.evaluate_sync(Subject("u", []), Action("read"), Resource("doc", "1"), Context({}))
-    assert d.allowed is True
+    assert d.allowed is False
+    assert d.effect == "deny"
+    assert d.reason == "obligation_failed"
 
 
 def test_recompute_etag_handles_non_serializable_policy_and_compile_error(monkeypatch):
@@ -26,7 +28,7 @@ def test_recompute_etag_handles_non_serializable_policy_and_compile_error(monkey
         ],
         "fn": lambda x: x,
     }
-    g = Guard(bad_policy)
+    g = Guard(bad_policy, validate_policy=False)
     import rbacx.core.engine as eng
 
     monkeypatch.setattr(

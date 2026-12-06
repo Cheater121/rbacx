@@ -1,18 +1,16 @@
-version: "3.9"
-
 services:
   openfga:
-    image: openfga/openfga:latest
+    image: openfga/openfga:v1.18.2
     container_name: openfga-openfga-1
     command: ["run"]
     ports:
-      - "8080:8080"   # HTTP API
-      - "8081:8081"   # gRPC API
-      - "3000:3000"   # Playground UI
+      - "127.0.0.1:8080:8080"   # HTTP API
+      - "127.0.0.1:8081:8081"   # gRPC API
+      - "127.0.0.1:3000:3000"   # Playground UI
     restart: unless-stopped
 
   fga-import:
-    image: openfga/cli:latest
+    image: openfga/cli:v0.7.20
     depends_on:
       openfga:
         condition: service_started

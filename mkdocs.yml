@@ -81,6 +81,7 @@ nav:
       - Performance guide: performance.md
       - Benchmarks: benchmarks.md
   - Operations:
+      - Upgrade 1.x → 2.0.0: migration_1_to_2.md
       - CI: ci.md
       - Migration (RBAC→ABAC): migration_rbac_to_abac.md
   - Reference:

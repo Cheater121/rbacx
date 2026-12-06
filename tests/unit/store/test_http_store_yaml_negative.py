@@ -23,6 +23,6 @@ def test_http_policy_source_yaml_without_pyyaml_raises(monkeypatch):
     # Simulate missing PyYAML
     monkeypatch.setitem(sys.modules, "yaml", None)
 
-    src = HTTPPolicySource("http://example.test/policy.yaml")
+    src = HTTPPolicySource("http://example.test/policy.yaml", block_private_ips=False)
     with pytest.raises(ImportError):
         src.load()

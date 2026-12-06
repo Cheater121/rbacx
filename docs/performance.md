@@ -8,12 +8,11 @@
 - Use **smart sampling** to reduce log volume while keeping critical events (`deny`, `permit_with_obligations`).
 - Bound log record size with `max_env_bytes`; prefer `as_json=True` for cheaper formatting.
 - Prefer JSON logging to reduce formatting overhead in hot paths.
-- Scale horizontally: stateless `Guard` + shared policy source (file/HTTP/S3).
+- Scale horizontally with independent thread-safe `Guard` instances and a shared policy source (file/HTTP/S3); ensure consistent ACL revisions if opting into distributed ReBAC decision caching.
 - **Use `evaluate_batch_async` / `evaluate_batch_sync`** when you need to check
   multiple actions for the same user at once (e.g., rendering a UI with
   enabled/disabled buttons). Requests run concurrently via `asyncio.gather`,
-  so the wall-clock time equals the slowest individual check rather than the
-  sum of all checks.
+  and can reduce total latency when checks are independent and I/O-bound.
 - **Set `timeout` on batch calls** when individual checks may hit a slow external
   provider (SpiceDB, OpenFGA). Use `timeout=N` to bound total wall-clock time;
   `asyncio.TimeoutError` is raised on expiry — catch it and return a safe fallback

@@ -32,7 +32,7 @@ def test_http_uses_lowercase_content_type_and_bytes_fallback(monkeypatch):
     monkeypatch.setitem(sys.modules, "requests", types.SimpleNamespace(get=_get))
     reload(http)
 
-    src = http.HTTPPolicySource("http://x/y.yaml")
+    src = http.HTTPPolicySource("http://x/y.yaml", block_private_ips=False)
     policy = src.load()
     assert isinstance(policy, dict) and policy.get("rules")
     assert src.etag() == "E1"
@@ -48,7 +48,7 @@ def test_http_bytes_decode_error_with_yaml_content_type(monkeypatch):
     monkeypatch.setitem(sys.modules, "requests", types.SimpleNamespace(get=_get))
     reload(http)
 
-    src = http.HTTPPolicySource("http://x/y.yaml")
+    src = http.HTTPPolicySource("http://x/y.yaml", block_private_ips=False)
     policy = src.load()
     assert isinstance(policy, dict)
     assert src.etag() == "E2"

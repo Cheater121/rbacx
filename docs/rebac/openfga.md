@@ -16,7 +16,7 @@ checker = OpenFGAChecker(cfg)  # sync and async (httpx) are supported
 ```
 
 * Uses REST endpoints **`POST /stores/{store_id}/check`** and **`POST /stores/{store_id}/batch-check`**; decisions read the `allowed` boolean from the response.
-* The server-side **Batch Check** returns a **`results` array** of objects each carrying a `correlationId` and `allowed`; ordering is **not guaranteed**, use `correlationId` to pair responses to requests. Requires OpenFGA **server ≥ 1.8.0**.
+* The server-side **Batch Check** response can use a `results` map or a `result` array with correlation IDs. RBACX reorders the replies into **`list[bool]`** matching the request order and denies missing results. Verify your OpenFGA server supports `/batch-check` before enabling bulk use.
 
 See `deploy/compose/openfga/` for a local Docker Compose and `deploy/compose/openfga/demo_openfga.py`.
 
@@ -36,15 +36,16 @@ When checking many (user, relation, object) tuples:
 
 ```python
 pairs = [
-    ("user:alice", "viewer", "document:doc1", "1"),
-    ("user:alice", "editor", "document:doc1", "2"),
-    ("user:alice", "owner",  "document:doc1", "3"),
+    ("user:alice", "viewer", "document:doc1"),
+    ("user:alice", "editor", "document:doc1"),
+    ("user:alice", "owner",  "document:doc1"),
 ]
-result = checker.batch_check(pairs)
-# result["results"] -> list of {"correlationId": "...", "allowed": bool, "request": {...}}
+results: list[bool] = checker.batch_check(pairs)
+# Each value corresponds to the input triple at the same index.
+# With an injected async httpx client, await checker.batch_check(pairs).
 ```
 
-The provider sets a `correlationId` per input; the server responds with a `results` **array** (not a map).
+The provider sends a correlation ID per input. The REST API may return a `results` **map**, while other clients return a `result` **array**. These wire representations are internal: the public `batch_check` result is an ordered list of booleans.
 
 ---
 > Read more:

@@ -1,7 +1,7 @@
 import rbacx.logging.decision_logger as dlmod
 
 
-# Covers line 62: callable(dbg) -> dbg("DecisionLogger: failed...", exc_info=True)
+# Logging errors must not expose arbitrary exception text (including credentials).
 def test_decision_logger_calls_debug_on_redaction_error(monkeypatch):
     # Force sampling to pass
     monkeypatch.setattr(dlmod.random, "random", lambda: 0.0, raising=True)
@@ -37,11 +37,13 @@ def test_decision_logger_calls_debug_on_redaction_error(monkeypatch):
     # Run
     dlog.log({"env": {"user": {"email": "a@b"}}})
 
-    # Assert that debug() was called with exc_info=True
+    # Assert a generic diagnostic was emitted without the exception traceback.
     assert logger.debug_calls, "debug() was not called"
     msg, kwargs = logger.debug_calls[0]
     assert msg == "DecisionLogger: failed to apply redactions"
-    assert kwargs.get("exc_info") is True
+    assert kwargs.get("exc_info") is not True
+    assert "a@b" not in logger.logged[-1][1]
+    assert "_redaction_failed" in logger.logged[-1][1]
 
     # And the normal emit still happened
     assert logger.logged, "logger.log() was not called"

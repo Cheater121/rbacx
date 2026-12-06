@@ -1,9 +1,9 @@
+from __future__ import annotations
+
 import importlib
 import logging
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
-
-from google.protobuf.struct_pb2 import Struct  # type: ignore[import-untyped]
 
 # Optional: install via extra rbacx[rebac-spicedb]
 try:
@@ -23,6 +23,7 @@ try:
     from authzed.api.v1 import (
         InsecureClient as ZedInsecureClient,  # sync insecure client
     )
+    from google.protobuf.struct_pb2 import Struct  # type: ignore[import-untyped]
     from grpc import RpcError  # type: ignore[import-not-found,import-untyped]
 except Exception:  # pragma: no cover
     ZedClient = None  # type: ignore[misc,assignment]

@@ -79,12 +79,22 @@
             },
             "attrs": {
               "type": "object"
+            },
+            "id": {
+              "description": "Optional resource identifier; when omitted the selector does not restrict id."
+            },
+            "attributes": {
+              "type": "object",
+              "description": "Legacy alias for attrs. Do not combine with attrs."
             }
           },
-          "required": [
-            "type"
-          ],
-          "additionalProperties": true
+          "additionalProperties": true,
+          "not": {
+            "required": [
+              "attrs",
+              "attributes"
+            ]
+          }
         },
         "condition": {
           "$ref": "#/$defs/Condition"
@@ -118,15 +128,14 @@
           "items": {
             "type": "string"
           },
-          "description": "Shorthand for a subject.roles membership check. Equivalent to condition.hasAny([subject.roles], roles). Combined with 'condition' via AND when both are present.",
-          "minItems": 1
+          "description": "Shorthand for a subject.roles membership check. An empty roles list has no effect; otherwise combined with condition via AND.",
+          "minItems": 0
         }
       },
       "required": [
         "id",
         "effect",
-        "actions",
-        "resource"
+        "actions"
       ],
       "additionalProperties": false
     },
@@ -146,12 +155,31 @@
           "items": {
             "$ref": "#/$defs/Rule"
           }
+        },
+        "id": {
+          "type": "string",
+          "description": "Optional policy identifier used in PolicySet decision metadata."
+        },
+        "policies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SinglePolicy"
+          }
         }
       },
-      "required": [
-        "rules"
-      ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "rules"
+          ]
+        },
+        {
+          "required": [
+            "policies"
+          ]
+        }
+      ]
     },
     "Condition": {
       "oneOf": [
@@ -251,7 +279,7 @@
               "maxItems": 2,
               "prefixItems": [
                 {
-                  "oneOf": [
+                  "anyOf": [
                     {
                       "$ref": "#/$defs/StrExpr"
                     },
@@ -275,7 +303,7 @@
                   "$ref": "#/$defs/ContainerExpr"
                 },
                 {
-                  "oneOf": [
+                  "anyOf": [
                     {
                       "$ref": "#/$defs/StrExpr"
                     },

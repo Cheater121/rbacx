@@ -44,9 +44,10 @@ class NormalizedEndpoint:
         action: logical action mapped from *method* via ``METHOD_TO_ACTION``.
         summary: short operation summary or ``None``.
         description: longer operation description or ``None``.
-        requires_auth: ``True`` when at least one *required* header parameter
-                       has a name that contains an auth-related fragment
-                       (case-insensitive match against ``_AUTH_HEADER_FRAGMENTS``).
+        requires_auth: Whether effective OpenAPI ``security`` requirements
+                       require credentials. An operation's ``security`` overrides
+                       document defaults. When neither is declared, fall back
+                       to detecting required authentication-like headers.
         error_codes: sorted list of non-2xx HTTP status codes declared in the
                      operation's ``responses`` object — useful as LLM hints for
                      generating conditions (e.g. 402 → limit check, 403 →
@@ -139,6 +140,41 @@ def _is_auth_header(name: str, required: bool) -> bool:
     return any(fragment in name_lower for fragment in _AUTH_HEADER_FRAGMENTS)
 
 
+def _requires_auth(operation: dict[str, Any], document: dict[str, Any]) -> bool:
+    """Determine authentication requirements using OpenAPI security inheritance.
+
+    Security requirement objects in the list are OR alternatives; an empty
+    object permits anonymous access. An operation's explicit ``security``
+    always replaces the document default (even ``[]``). Security scheme
+    definitions do not themselves require authorization. Use the old required
+    auth-header heuristic only when neither level declares ``security``.
+    """
+    if "security" in operation:
+        requirements = operation["security"]
+    elif "security" in document:
+        requirements = document["security"]
+    else:
+        parameters: list[Any] = operation.get("parameters") or []
+        return any(
+            _is_auth_header(
+                p.get("name", ""),
+                bool(p.get("required", False)),
+            )
+            for p in parameters
+            if isinstance(p, dict) and p.get("in") == "header"
+        )
+
+    if not isinstance(requirements, list) or not all(
+        isinstance(requirement, dict) for requirement in requirements
+    ):
+        raise SchemaParseError(
+            "OpenAPI security must be a list of security requirement objects",
+            format_hint="security",
+        )
+
+    return bool(requirements) and all(bool(requirement) for requirement in requirements)
+
+
 def _collect_error_codes(responses: dict[str, Any]) -> list[int]:
     """Return sorted non-2xx integer status codes from a responses dict."""
     codes: list[int] = []
@@ -207,15 +243,7 @@ class OpenAPI3Parser(AbstractSchemaParser):
 
                 tags: list[Any] = operation.get("tags") or []
                 resource_type = _resource_type_from_tags(tags, path)
-                parameters: list[Any] = operation.get("parameters") or []
-                requires_auth = any(
-                    _is_auth_header(
-                        p.get("name", ""),
-                        bool(p.get("required", False)),
-                    )
-                    for p in parameters
-                    if isinstance(p, dict) and p.get("in") == "header"
-                )
+                requires_auth = _requires_auth(operation, raw)
                 responses: dict[str, Any] = operation.get("responses") or {}
                 error_codes = _collect_error_codes(responses)
 
@@ -265,16 +293,7 @@ class OpenAPI2Parser(AbstractSchemaParser):
                 tags: list[Any] = operation.get("tags") or []
                 resource_type = _resource_type_from_tags(tags, path)
 
-                # In OpenAPI 2.0 parameters are a flat list on the operation
-                parameters: list[Any] = operation.get("parameters") or []
-                requires_auth = any(
-                    _is_auth_header(
-                        p.get("name", ""),
-                        bool(p.get("required", False)),
-                    )
-                    for p in parameters
-                    if isinstance(p, dict) and p.get("in") == "header"
-                )
+                requires_auth = _requires_auth(operation, raw)
                 responses: dict[str, Any] = operation.get("responses") or {}
                 error_codes = _collect_error_codes(responses)
 

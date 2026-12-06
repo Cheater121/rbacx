@@ -1,5 +1,6 @@
 import logging
 import time
+from collections import deque
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable
 
@@ -95,7 +96,7 @@ class LocalRelationshipChecker(RelationshipChecker):
     """
     In-process ReBAC implementation based on a userset-rewrite graph:
       - primitives: union (list), This, ComputedUserset, TupleToUserset
-      - safety limits: max_depth, max_nodes, deadline_ms
+      - safety limits: max_depth, max_nodes, max_fanout, max_queue, deadline_ms
       - conditional tuples via a caveat registry (predicate by name)
     """
 
@@ -108,6 +109,8 @@ class LocalRelationshipChecker(RelationshipChecker):
         caveat_registry: dict[str, Callable[[dict[str, Any] | None], bool]] | None = None,
         max_depth: int = 8,
         max_nodes: int = 10000,
+        max_fanout: int = 1000,
+        max_queue: int = 10000,
         deadline_ms: int = 50,
     ) -> None:
         self.store = store
@@ -115,6 +118,8 @@ class LocalRelationshipChecker(RelationshipChecker):
         self.caveats = caveat_registry or {}
         self.max_depth = max_depth
         self.max_nodes = max_nodes
+        self.max_fanout = max_fanout
+        self.max_queue = max_queue
         self.deadline_ms = deadline_ms
 
     # --------------- public API ---------------
@@ -126,16 +131,22 @@ class LocalRelationshipChecker(RelationshipChecker):
         deadline = start + self.deadline_ms * 1_000_000
         visits = 0
 
-        # breadth-first search over the userset rewrite graph
-        queue: list[tuple[str, str, str, int]] = [(subject, relation, resource, 0)]
+        # Only one state per (subject, relation, resource) can be queued at a time.
+        # Both sets are bounded by the visited/queue budgets, even on cyclic graphs.
+        if self.max_queue < 1:
+            return False
+        start_state = (subject, relation, resource)
+        queue = deque([(subject, relation, resource, 0)])
+        queued = {start_state}
         seen: set[tuple[str, str, str]] = set()
 
         while queue:
-            s, rel, obj, depth = queue.pop(0)
+            s, rel, obj, depth = queue.popleft()
+            state = (s, rel, obj)
+            queued.remove(state)
 
-            if (s, rel, obj) in seen:
-                continue
-            seen.add((s, rel, obj))
+            # Duplicates are filtered before enqueueing, including seen states.
+            seen.add(state)
 
             visits += 1
             if visits > self.max_nodes:
@@ -156,9 +167,21 @@ class LocalRelationshipChecker(RelationshipChecker):
                 # no rewrite rule for the relation -> only direct tuples could match
                 continue
 
-            # expand next frontier nodes from the expression
-            for s2, r2, o2 in self._expand(expr, s, obj):
+            # Count *all* emitted edges, including duplicates. A fanout overflow
+            # invalidates the entire evaluation, rather than picking an arbitrary
+            # prefix of possible paths and potentially granting access from it.
+            fanout = 0
+            for s2, r2, o2 in self._expand(expr, s, obj, context):
+                fanout += 1
+                if fanout > self.max_fanout or time.perf_counter_ns() > deadline:
+                    return False
+                next_state = (s2, r2, o2)
+                if next_state in seen or next_state in queued:
+                    continue
+                if len(queue) >= self.max_queue:
+                    return False
                 queue.append((s2, r2, o2, depth + 1))
+                queued.add(next_state)
 
         return False
 
@@ -180,41 +203,41 @@ class LocalRelationshipChecker(RelationshipChecker):
 
     # --------------- internals ---------------
 
+    def _caveat_allows(self, relation_tuple: RelTuple, context: dict[str, Any] | None) -> bool:
+        """Evaluate the caveat on a *specific* tuple, failing closed on errors."""
+        if relation_tuple.caveat is None:
+            return True
+        pred = self.caveats.get(relation_tuple.caveat)
+        if pred is None:
+            # Unregistered caveat names must never authorize traversal.
+            return False
+        try:
+            return bool(pred(context))
+        except Exception as exc:
+            logger.warning(
+                "ReBAC caveat '%s' failed for (%s, %s, %s): %s",
+                relation_tuple.caveat,
+                relation_tuple.subject,
+                relation_tuple.relation,
+                relation_tuple.resource,
+                exc,
+                exc_info=True,
+            )
+            return False
+
     def _direct_allowed(
         self, subject: str, relation: str, resource: str, context: dict[str, Any] | None
     ) -> bool:
-        for t in self.store.direct_for_resource(relation, resource):
-            if t.subject != subject:
-                continue
-            if t.caveat is None:
+        for relation_tuple in self.store.direct_for_resource(relation, resource):
+            if relation_tuple.subject == subject and self._caveat_allows(relation_tuple, context):
                 return True
-            # conditional relation handled via a registered predicate
-            pred = self.caveats.get(t.caveat)
-            if pred is None:
-                # unknown caveat -> treat as False
-                continue
-            try:
-                if bool(pred(context)):
-                    return True
-            except Exception as exc:
-                # failed predicate -> treat as False
-                logger.warning(
-                    "ReBAC caveat '%s' failed for (%s, %s, %s): %s",
-                    t.caveat,
-                    subject,
-                    relation,
-                    resource,
-                    exc,
-                    exc_info=True,
-                )
-                continue
         return False
 
     def _lookup_expr(self, obj_type: str, relation: str) -> UsersetExpr | None:
         return (self.rules.get(obj_type) or {}).get(relation)
 
     def _expand(
-        self, expr: UsersetExpr, subject: str, resource: str
+        self, expr: UsersetExpr, subject: str, resource: str, context: dict[str, Any] | None
     ) -> Iterable[tuple[str, str, str]]:
         """
         Convert a userset expression into next BFS nodes:
@@ -223,7 +246,7 @@ class LocalRelationshipChecker(RelationshipChecker):
         if isinstance(expr, list):
             # union
             for e in expr:
-                yield from self._expand(e, subject, resource)
+                yield from self._expand(e, subject, resource, context)
             return
         if isinstance(expr, This):
             # already handled direct tuples earlier; no new edges to traverse
@@ -236,7 +259,7 @@ class LocalRelationshipChecker(RelationshipChecker):
             # follow an object->object edge from the current resource to a target object,
             # then evaluate 'computed_userset' on that target object
             for edge in self.store.direct_for_resource(expr.tupleset, resource):
-                if ":" not in edge.subject:
+                if ":" not in edge.subject or not self._caveat_allows(edge, context):
                     continue
                 target_obj = edge.subject
                 yield subject, expr.computed_userset, target_obj

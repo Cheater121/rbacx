@@ -210,8 +210,8 @@ def test_condition_on_context_attr():
 # ---------------------------------------------------------------------------
 
 
-def test_condition_type_error_skips_obligation():
-    """ConditionTypeError in obligation condition → obligation skipped (fail-safe)."""
+def test_condition_type_error_denies_access():
+    """ConditionTypeError in obligation condition → deny (fail-closed)."""
     g = _guard(
         [
             {
@@ -222,11 +222,12 @@ def test_condition_type_error_skips_obligation():
         ]
     )
     d = g.evaluate_sync(_S, Action("read"), _resource(), Context(attrs={"mfa": False}))
-    assert d.allowed is True  # obligation skipped, permit stands
+    assert d.allowed is False
+    assert d.reason == "obligation_failed"
 
 
-def test_condition_depth_exceeded_skips_obligation():
-    """ConditionDepthError in obligation condition → obligation skipped (fail-safe)."""
+def test_condition_depth_error_denies_access():
+    """ConditionDepthError in obligation condition → deny (fail-closed)."""
     from rbacx.core.policy import MAX_CONDITION_DEPTH
 
     deep: dict = {"==": [1, 1]}
@@ -242,7 +243,8 @@ def test_condition_depth_exceeded_skips_obligation():
         ]
     )
     d = g.evaluate_sync(_S, Action("read"), _resource(), Context(attrs={"mfa": False}))
-    assert d.allowed is True  # obligation skipped, permit stands
+    assert d.allowed is False
+    assert d.reason == "obligation_failed"
 
 
 # ---------------------------------------------------------------------------

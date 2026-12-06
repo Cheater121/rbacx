@@ -95,7 +95,7 @@ def test_hot_reloader_detects_change_and_applies_policy(tmp_path):
     path = tmp_path / "policy.json"
     atomic_write(
         str(path),
-        data=json.dumps({"rules": [{"id": "r1", "effect": "permit"}]}),
+        data=json.dumps({"rules": [{"id": "r1", "effect": "permit", "actions": ["read"]}]}),
         encoding="utf-8",
     )
 
@@ -109,7 +109,14 @@ def test_hot_reloader_detects_change_and_applies_policy(tmp_path):
     # Update policy content (and length) so metadata changes for sure
     atomic_write(
         str(path),
-        data=json.dumps({"rules": [{"id": "r2", "effect": "deny"}, {"x": 1}]}),
+        data=json.dumps(
+            {
+                "rules": [
+                    {"id": "r2", "effect": "deny", "actions": ["read"]},
+                    {"id": "r3", "effect": "deny", "actions": ["write"]},
+                ]
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -120,7 +127,11 @@ def test_hot_reloader_detects_change_and_applies_policy(tmp_path):
 
 def test_hot_reloader_background_loop_start_stop(tmp_path):
     path = tmp_path / "bg.json"
-    atomic_write(str(path), data=json.dumps({"rules": [{"id": "r0"}]}), encoding="utf-8")
+    atomic_write(
+        str(path),
+        data=json.dumps({"rules": [{"id": "r0", "effect": "deny", "actions": ["read"]}]}),
+        encoding="utf-8",
+    )
 
     src = FilePolicySource(str(path))
     guard = Guard(json.loads(path.read_text(encoding="utf-8")))
@@ -128,7 +139,11 @@ def test_hot_reloader_background_loop_start_stop(tmp_path):
     rld.start()
     try:
         # Change content and wait for the background thread to pick it up
-        atomic_write(str(path), data=json.dumps({"rules": [{"id": "r_bg"}]}), encoding="utf-8")
+        atomic_write(
+            str(path),
+            data=json.dumps({"rules": [{"id": "r_bg", "effect": "deny", "actions": ["read"]}]}),
+            encoding="utf-8",
+        )
         deadline = time.time() + 2.0
         while time.time() < deadline and guard.policy.get("rules", [{}])[0].get("id") != "r_bg":
             time.sleep(0.05)

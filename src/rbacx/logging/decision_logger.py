@@ -91,9 +91,6 @@ class DecisionLogger(DecisionLogSink):
         # Shallow copy so we can replace `env` safely
         safe = dict(payload)
 
-        # Pull env (may be missing)
-        env_obj: dict[str, Any] = dict(safe.get("env") or {})
-
         # Choose effective redaction set per strict priority
         if self._redactions_provided:
             redaction_specs = self.redactions
@@ -103,9 +100,11 @@ class DecisionLogger(DecisionLogSink):
             redaction_specs = []
 
         try:
+            # Even a malformed env must not bypass configured redaction rules.
+            env_obj: dict[str, Any] = dict(safe.get("env") or {})
             if redaction_specs:
                 redacted_env = apply_obligations(
-                    env_obj, redaction_specs, in_place=self.redact_in_place
+                    env_obj, redaction_specs, in_place=self.redact_in_place, strict=True
                 )
             else:
                 redacted_env = env_obj
@@ -119,18 +118,17 @@ class DecisionLogger(DecisionLogSink):
                     else:
                         safe["env"] = redacted_env
                 except Exception:
-                    # On serialization issues, fall back to original behavior
-                    safe["env"] = redacted_env
+                    # Never serialize an unbounded or unserializable environment.
+                    safe["env"] = {"_serialization_failed": True}
             else:
                 safe["env"] = redacted_env
         except Exception:
-            # Never fail logging due to redaction/size errors; keep an internal trace
+            # Fail closed: the unredacted environment may contain credentials.
+            # Do not log exc_info: arbitrary exception messages can also contain secrets.
+            safe["env"] = {"_redaction_failed": True}
             dbg = getattr(self.logger, "debug", None)
             if callable(dbg):
-                # Keep legacy message for compatibility with existing tests
-                dbg("DecisionLogger: failed to apply redactions", exc_info=True)
-            # Preserve previous behavior: emit original env as-is
-            safe["env"] = env_obj
+                dbg("DecisionLogger: failed to apply redactions")
 
         # Render message
         if self.as_json:

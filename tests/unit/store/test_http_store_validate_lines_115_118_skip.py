@@ -1,5 +1,6 @@
 import sys
 import types
+
 import rbacx.store.http_store as http
 
 
@@ -25,7 +26,9 @@ class _RespStatefulNoValidate:
 
 def test_http_fallback_skips_validation_branch_115_to_118(monkeypatch):
     # JSON content-type + empty body to enable fallback condition
-    resp = _RespStatefulNoValidate(headers={"ETag": "E-L115", "Content-Type": "application/json"}, text="", content=None)
+    resp = _RespStatefulNoValidate(
+        headers={"ETag": "E-L115", "Content-Type": "application/json"}, text="", content=None
+    )
 
     # requests.get returns our stateful response
     monkeypatch.setitem(sys.modules, "requests", types.SimpleNamespace(get=lambda *a, **k: resp))
@@ -34,9 +37,13 @@ def test_http_fallback_skips_validation_branch_115_to_118(monkeypatch):
     if "rbacx.dsl.validate" in sys.modules:
         del sys.modules["rbacx.dsl.validate"]
 
-    src = http.HTTPPolicySource("http://example/p.json", validate_schema=False)
+    src = http.HTTPPolicySource(
+        "http://example/p.json", validate_schema=False, block_private_ips=False
+    )
     out = src.load()
 
     # We should return dict from fallback and NOT have imported validation module at all
     assert out == {"fallback": True}
-    assert "rbacx.dsl.validate" not in sys.modules, "validation should not be imported when validate_schema=False"
+    assert (
+        "rbacx.dsl.validate" not in sys.modules
+    ), "validation should not be imported when validate_schema=False"

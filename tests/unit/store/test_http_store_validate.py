@@ -1,4 +1,3 @@
-
 import sys
 import types
 
@@ -36,10 +35,12 @@ def test_http_no_validation_by_default(monkeypatch):
 
     # Install validate module stub to capture calls if any
     called = {"n": 0}
-    fake_validate = types.SimpleNamespace(validate_policy=lambda p: called.__setitem__("n", called["n"] + 1))
+    fake_validate = types.SimpleNamespace(
+        validate_policy=lambda p: called.__setitem__("n", called["n"] + 1)
+    )
     monkeypatch.setitem(sys.modules, "rbacx.dsl.validate", fake_validate)
 
-    src = http.HTTPPolicySource("http://example/policy.json")
+    src = http.HTTPPolicySource("http://example/policy.json", block_private_ips=False)
     out = src.load()
 
     assert isinstance(out, dict)
@@ -51,13 +52,16 @@ def test_http_validation_enabled_calls_validate(monkeypatch):
     _install_requests(monkeypatch, resp)
 
     called = {"args": None}
+
     def _vp(policy):
         called["args"] = policy
 
     fake_validate = types.SimpleNamespace(validate_policy=_vp)
     monkeypatch.setitem(sys.modules, "rbacx.dsl.validate", fake_validate)
 
-    src = http.HTTPPolicySource("http://example/p.json", validate_schema=True)
+    src = http.HTTPPolicySource(
+        "http://example/p.json", validate_schema=True, block_private_ips=False
+    )
     out = src.load()
 
     assert called["args"] == out, "validate_policy should be called with parsed policy"
@@ -74,6 +78,8 @@ def test_http_validation_error_propagates(monkeypatch):
     fake_validate = types.SimpleNamespace(validate_policy=_vp)
     monkeypatch.setitem(sys.modules, "rbacx.dsl.validate", fake_validate)
 
-    src = http.HTTPPolicySource("http://example/p.json", validate_schema=True)
+    src = http.HTTPPolicySource(
+        "http://example/p.json", validate_schema=True, block_private_ips=False
+    )
     with pytest.raises(RuntimeError):
         src.load()

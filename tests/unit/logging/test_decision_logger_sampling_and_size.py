@@ -196,8 +196,8 @@ def test_max_env_bytes_applies_after_redactions_so_huge_token_does_not_force_tru
     assert out["env"]["subject"]["attrs"]["token"] == "[REDACTED]"
 
 
-def test_serialization_error_falls_back_to_original_env(monkeypatch):
-    """If json.dumps raises during size check, the logger must fall back to the original env and still emit a record."""
+def test_serialization_error_drops_env(monkeypatch):
+    """A failed size check must never expose potentially sensitive env data."""
     import rbacx.logging.decision_logger as dlmod
 
     logger, h = _setup_logger()
@@ -225,8 +225,8 @@ def test_serialization_error_falls_back_to_original_env(monkeypatch):
     # Act
     dl.log(payload)
 
-    # Assert: a record is emitted; no truncation placeholder; original set representation is present
+    # The logger emits a safe diagnostic marker, not the unserializable env.
     assert len(h.messages) == 1
     msg = h.messages[0]
-    assert "_truncated" not in msg
-    assert "{1, 2, 3}" in msg
+    assert "_serialization_failed" in msg
+    assert "{1, 2, 3}" not in msg

@@ -37,6 +37,12 @@ Quick start::
 """
 
 from rbacx.ai._result import DecisionExplanation, PolicyResult
+from rbacx.ai._security_gate import (
+    PolicySecurityError,
+    SecurityCase,
+    SecurityViolation,
+    SemanticSecurityGate,
+)
 from rbacx.ai.exceptions import (
     PolicyGenerationError,
     SchemaParseError,
@@ -51,4 +57,8 @@ __all__ = [
     "SchemaParseError",
     "ValidationRetryError",
     "PolicyGenerationError",
+    "SecurityCase",
+    "SecurityViolation",
+    "PolicySecurityError",
+    "SemanticSecurityGate",
 ]

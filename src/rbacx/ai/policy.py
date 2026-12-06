@@ -1,7 +1,7 @@
 """AIPolicy: main entry point for the AI Policy Authoring System."""
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from rbacx.ai._client import LLMClient
 from rbacx.ai._explainer import ExplainGenerator, PolicyExplainer
@@ -10,6 +10,7 @@ from rbacx.ai._prompt import PromptBuilder
 from rbacx.ai._refinement import RefinementSession
 from rbacx.ai._result import DecisionExplanation, PolicyResult
 from rbacx.ai._schema_parser import SchemaParser
+from rbacx.ai._security_gate import SecurityCase, SemanticSecurityGate
 from rbacx.ai._validator import PolicyValidator
 from rbacx.ai.exceptions import PolicyGenerationError
 
@@ -84,6 +85,7 @@ class AIPolicy:
         compile: bool = False,
         explain: bool = False,
         raw: bool = False,
+        security_cases: Sequence[SecurityCase] | None = None,
     ) -> PolicyResult:
         """Generate an rbacx policy from an API schema.
 
@@ -110,6 +112,9 @@ class AIPolicy:
                      call).  Result is in :attr:`PolicyResult.explanation`.
             raw: include the raw LLM output string in
                  :attr:`PolicyResult.raw` for debugging.
+            security_cases: trusted explicit access expectations; failure
+                 blocks publication and session replacement. No suite is
+                 inferred from the untrusted OpenAPI schema.
 
         Returns:
             :class:`~rbacx.ai._result.PolicyResult`.
@@ -120,12 +125,16 @@ class AIPolicy:
                                    with unavailable compiler.
             ValidationRetryError: ``safe_mode=True`` and both validation
                                    attempts fail.
+            PolicySecurityError: an explicit security case did not pass.
         """
+        cases = SemanticSecurityGate.prepare(security_cases)
         normalized = SchemaParser.parse(schema)
         messages = PromptBuilder.build_generation(normalized, context)
 
         policy_dict, raw_output = await self._generator.generate(messages, safe_mode=safe_mode)
         warnings = self._validator.lint(policy_dict)
+        if cases is not None:
+            await SemanticSecurityGate.verify(policy_dict, cases)
         compiled = self._compile(policy_dict) if compile else None
         explanation = await self._explain_gen.explain_rules(policy_dict) if explain else None
 
@@ -136,6 +145,7 @@ class AIPolicy:
             validator=self._validator,
             initial_policy=policy_dict,
             initial_messages=messages,
+            security_cases=cases,
         )
 
         return PolicyResult(
@@ -152,6 +162,7 @@ class AIPolicy:
         *,
         policy: dict[str, Any] | None = None,
         compile: bool = False,
+        security_cases: Sequence[SecurityCase] | None = None,
     ) -> PolicyResult:
         """Refine a policy with natural-language feedback.
 
@@ -169,6 +180,9 @@ class AIPolicy:
                     :exc:`RuntimeError` is raised.
             compile: compile the refined policy.  Raises
                      :exc:`PolicyGenerationError` if compiler unavailable.
+            security_cases: optional replacement acceptance suite. If omitted,
+                 the suite from the previous successful generation/refinement
+                 is inherited; it cannot be silently removed.
 
         Returns:
             :class:`~rbacx.ai._result.PolicyResult` with the refined policy.
@@ -178,9 +192,25 @@ class AIPolicy:
                           *policy* argument.
             ValidationRetryError: validation fails after retry.
             PolicyGenerationError: JSON parse error or compiler unavailable.
+            PolicySecurityError: the new policy or explicit baseline fails
+                                 the inherited security acceptance suite.
         """
+        # Inherit the last successful suite unless explicitly replaced.
+        inherited = self._session.security_cases if self._session is not None else None
+        cases = (
+            SemanticSecurityGate.prepare(security_cases)
+            if security_cases is not None
+            else inherited
+        )
         if policy is not None:
-            self._session = self._make_session_from_policy(policy)
+            # A caller-supplied baseline must pass before it can replace the
+            # current session. A failed refinement must leave history intact.
+            if cases is not None:
+                await SemanticSecurityGate.verify(policy, cases)
+            candidate = self._make_session_from_policy(policy, security_cases=cases)
+            result = await candidate.refine(feedback, compile=compile)
+            self._session = candidate
+            return result
 
         if self._session is None:
             raise RuntimeError(
@@ -188,7 +218,7 @@ class AIPolicy:
                 "Call from_schema() first, or pass policy= to refine_policy()."
             )
 
-        return await self._session.refine(feedback, compile=compile)
+        return await self._session.refine(feedback, compile=compile, security_cases=cases)
 
     async def explain_decision(
         self,
@@ -235,7 +265,9 @@ class AIPolicy:
     # Internal helpers
     # ------------------------------------------------------------------
 
-    def _make_session_from_policy(self, policy: dict[str, Any]) -> RefinementSession:
+    def _make_session_from_policy(
+        self, policy: dict[str, Any], *, security_cases: Sequence[SecurityCase] | None = None
+    ) -> RefinementSession:
         """Create a new :class:`RefinementSession` from an explicit policy.
 
         Uses :meth:`PromptBuilder.build_refine` with empty history to
@@ -249,6 +281,7 @@ class AIPolicy:
             validator=self._validator,
             initial_policy=policy,
             initial_messages=messages,
+            security_cases=security_cases,
         )
 
     @staticmethod

@@ -1,0 +1,320 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "path": "src/rbacx/__init__.py",
+      "kind": "cover",
+      "statement": "except Exception:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/adapters/django/decorators.py",
+      "kind": "cover",
+      "statement": "except Exception:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/adapters/django/decorators.py",
+      "kind": "cover",
+      "statement": "if HttpResponseForbidden is None:",
+      "count": 2,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/adapters/django/decorators.py",
+      "kind": "cover",
+      "statement": "try:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/adapters/django/middleware.py",
+      "kind": "cover",
+      "statement": "except Exception:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/adapters/django/middleware.py",
+      "kind": "cover",
+      "statement": "if settings is None:",
+      "count": 2,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/adapters/django/middleware.py",
+      "kind": "cover",
+      "statement": "try:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/adapters/drf.py",
+      "kind": "cover",
+      "statement": "except Exception:",
+      "count": 2,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/adapters/drf.py",
+      "kind": "cover",
+      "statement": "if BasePermission is None:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/adapters/drf.py",
+      "kind": "cover",
+      "statement": "if _drf_exception_handler is None:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/adapters/drf.py",
+      "kind": "cover",
+      "statement": "try:",
+      "count": 2,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/adapters/fastapi.py",
+      "kind": "cover",
+      "statement": "except Exception:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/adapters/fastapi.py",
+      "kind": "cover",
+      "statement": "if HTTPException is None:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/adapters/fastapi.py",
+      "kind": "cover",
+      "statement": "if Request is None:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/adapters/flask.py",
+      "kind": "cover",
+      "statement": "except Exception:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/adapters/flask.py",
+      "kind": "cover",
+      "statement": "if jsonify is None:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/adapters/litestar.py",
+      "kind": "cover",
+      "statement": "except Exception:",
+      "count": 3,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/adapters/litestar.py",
+      "kind": "cover",
+      "statement": "try:",
+      "count": 2,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/adapters/litestar_guard.py",
+      "kind": "cover",
+      "statement": "except Exception:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/adapters/litestar_guard.py",
+      "kind": "cover",
+      "statement": "if PermissionDeniedException is None:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/ai/_client.py",
+      "kind": "cover",
+      "statement": "except ImportError:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/ai/_client.py",
+      "kind": "cover",
+      "statement": "if AsyncOpenAI is None:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/cli.py",
+      "kind": "cover",
+      "statement": "if __name__ == \"__main__\":",
+      "count": 1,
+      "category": "entrypoint"
+    },
+    {
+      "path": "src/rbacx/core/cache.py",
+      "kind": "cover",
+      "statement": ") -> None:",
+      "count": 1,
+      "category": "protocol"
+    },
+    {
+      "path": "src/rbacx/core/cache.py",
+      "kind": "cover",
+      "statement": "def clear(self) -> None:",
+      "count": 1,
+      "category": "protocol"
+    },
+    {
+      "path": "src/rbacx/core/cache.py",
+      "kind": "cover",
+      "statement": "def delete(self, key: str) -> None:",
+      "count": 1,
+      "category": "protocol"
+    },
+    {
+      "path": "src/rbacx/core/cache.py",
+      "kind": "cover",
+      "statement": "def get(self, key: str) -> Any | None:",
+      "count": 1,
+      "category": "protocol"
+    },
+    {
+      "path": "src/rbacx/core/engine.py",
+      "kind": "cover",
+      "statement": "except Exception:",
+      "count": 8,
+      "category": "error_recovery"
+    },
+    {
+      "path": "src/rbacx/metrics/otel.py",
+      "kind": "cover",
+      "statement": "else:",
+      "count": 2,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/metrics/otel.py",
+      "kind": "cover",
+      "statement": "except Exception:",
+      "count": 6,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/metrics/otel.py",
+      "kind": "cover",
+      "statement": "if get_meter is None:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/metrics/otel.py",
+      "kind": "cover",
+      "statement": "if self._counter is None:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/metrics/prometheus.py",
+      "kind": "cover",
+      "statement": "except Exception:",
+      "count": 3,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/metrics/prometheus.py",
+      "kind": "cover",
+      "statement": "if Counter is None or Histogram is None:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/metrics/prometheus.py",
+      "kind": "cover",
+      "statement": "if self._counter is None:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/policy/loader.py",
+      "kind": "cover",
+      "statement": "except Exception as e:",
+      "count": 2,
+      "category": "error_recovery"
+    },
+    {
+      "path": "src/rbacx/rebac/openfga.py",
+      "kind": "cover",
+      "statement": "except Exception:",
+      "count": 5,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/rebac/spicedb.py",
+      "kind": "cover",
+      "statement": "except Exception as exc:",
+      "count": 2,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/rebac/spicedb.py",
+      "kind": "cover",
+      "statement": "except Exception:",
+      "count": 4,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/rebac/spicedb.py",
+      "kind": "cover",
+      "statement": "if not token:",
+      "count": 1,
+      "category": "optional_integration"
+    },
+    {
+      "path": "src/rbacx/store/file_store.py",
+      "kind": "cover",
+      "statement": "except Exception as e:",
+      "count": 1,
+      "category": "error_recovery"
+    },
+    {
+      "path": "src/rbacx/store/http_store.py",
+      "kind": "cover",
+      "statement": "except Exception as e:",
+      "count": 1,
+      "category": "error_recovery"
+    },
+    {
+      "path": "src/rbacx/store/policy_loader.py",
+      "kind": "cover",
+      "statement": "except Exception as e:",
+      "count": 1,
+      "category": "error_recovery"
+    },
+    {
+      "path": "src/rbacx/store/s3_store.py",
+      "kind": "cover",
+      "statement": "except Exception as e:",
+      "count": 1,
+      "category": "error_recovery"
+    },
+    {
+      "path": "src/rbacx/store/s3_store.py",
+      "kind": "cover",
+      "statement": "except Exception:",
+      "count": 3,
+      "category": "error_recovery"
+    }
+  ]
+}

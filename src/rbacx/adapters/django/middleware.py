@@ -3,6 +3,8 @@ import logging
 from importlib import import_module
 from typing import Any, Callable
 
+from ._async import mark_async_callable
+
 # Optional Django imports to keep the module importable without Django installed
 try:  # pragma: no cover
     from django.conf import settings  # type: ignore
@@ -74,9 +76,9 @@ class AsyncRbacxDjangoMiddleware:
       - ``settings.RBACX_GUARD_FACTORY``: dotted path to a zero-arg callable
         returning a ``Guard``.
 
-    Django detects async middleware via the ``_is_coroutine`` marker attribute
-    (set in ``__init__`` when ``get_response`` is itself a coroutine function)
-    and the ``async_capable`` / ``sync_capable`` flags.
+    Django detects async middleware via a public coroutine marker
+    (set when ``get_response`` is async), along with the ``async_capable``
+    and ``sync_capable`` flags.
     """
 
     async_capable = True
@@ -91,7 +93,7 @@ class AsyncRbacxDjangoMiddleware:
         # Mark this middleware as a coroutine so Django's ASGI handler
         # calls it with ``await`` instead of calling it synchronously.
         if asyncio.iscoroutinefunction(self.get_response):
-            self._is_coroutine = asyncio.coroutines._is_coroutine  # type: ignore[attr-defined]
+            mark_async_callable(self)
 
         factory_path = getattr(settings, "RBACX_GUARD_FACTORY", None)
         if factory_path:

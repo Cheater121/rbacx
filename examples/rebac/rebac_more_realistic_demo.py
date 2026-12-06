@@ -121,7 +121,8 @@ def build_policy() -> dict:
                     ]
                 },
                 "obligations": [
-                    # Example of an obligation: if denied due to MFA, a challenge can be suggested
+                    # Deny-side obligations on a final deny do not execute in RBACX 2.0.
+                    # Condition mismatch does not generate an MFA challenge.
                     {"on": "deny", "type": "require_mfa"}
                 ],
             },

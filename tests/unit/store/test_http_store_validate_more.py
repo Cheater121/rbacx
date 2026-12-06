@@ -1,15 +1,13 @@
 import sys
 import types
-import importlib
-import importlib.util
-
-import pytest
 
 import rbacx.store.http_store as http
 
 
 class _Resp:
-    def __init__(self, status=200, headers=None, json_obj=None, text=None, content=None, json_exc=None):
+    def __init__(
+        self, status=200, headers=None, json_obj=None, text=None, content=None, json_exc=None
+    ):
         self.status_code = status
         self.headers = headers or {}
         self._json = json_obj
@@ -51,7 +49,9 @@ def test_http_json_fallback_when_json_raises_goes_to_text(monkeypatch):
 
     monkeypatch.setattr(http, "parse_policy_text", fake_parse, raising=True)
 
-    src = http.HTTPPolicySource("http://x/policy.json", validate_schema=False)
+    src = http.HTTPPolicySource(
+        "http://x/policy.json", validate_schema=False, block_private_ips=False
+    )
     out = src.load()
 
     assert out == {"ok": True}
@@ -78,15 +78,17 @@ def test_http_json_fallback_when_non_dict_goes_to_text(monkeypatch):
     monkeypatch.setattr(http, "parse_policy_text", fake_parse, raising=True)
 
     # Even with validation on, we only validate after parse in the text branch
-    fake_validate = types.SimpleNamespace(validate_policy=lambda p: seen.__setitem__("validated", seen["validated"] + 1))
+    fake_validate = types.SimpleNamespace(
+        validate_policy=lambda p: seen.__setitem__("validated", seen["validated"] + 1)
+    )
     monkeypatch.setitem(sys.modules, "rbacx.dsl.validate", fake_validate)
 
-    src = http.HTTPPolicySource("http://x/p.json", validate_schema=True)
+    src = http.HTTPPolicySource("http://x/p.json", validate_schema=True, block_private_ips=False)
     out = src.load()
 
     assert out == {"parsed": True}
     assert seen["text_called"] is True  # 113 -> 121 fallthrough confirmed
-    assert seen["validated"] == 1       # validated in text branch (124–125)
+    assert seen["validated"] == 1  # validated in text branch (124–125)
 
 
 # Lines 118–119: caching + return for JSON early-return branch
@@ -104,7 +106,9 @@ def test_http_json_early_return_caches_and_reuses_on_304(monkeypatch):
 
     monkeypatch.setitem(sys.modules, "requests", types.SimpleNamespace(get=_get))
 
-    src = http.HTTPPolicySource("http://example/p.json", validate_schema=False)
+    src = http.HTTPPolicySource(
+        "http://example/p.json", validate_schema=False, block_private_ips=False
+    )
     first = src.load()
     second = src.load()
 
@@ -126,13 +130,18 @@ def test_http_text_branch_validates_after_parse(monkeypatch):
 
     # Use the real parse_policy_text path by default; just stub validate
     called = {"n": 0, "arg": None}
+
     def _vp(p):
         called["n"] += 1
         called["arg"] = p
 
-    monkeypatch.setitem(sys.modules, "rbacx.dsl.validate", types.SimpleNamespace(validate_policy=_vp))
+    monkeypatch.setitem(
+        sys.modules, "rbacx.dsl.validate", types.SimpleNamespace(validate_policy=_vp)
+    )
 
-    src = http.HTTPPolicySource("http://example/p.yaml", validate_schema=True)
+    src = http.HTTPPolicySource(
+        "http://example/p.yaml", validate_schema=True, block_private_ips=False
+    )
     out = src.load()
 
     assert isinstance(out, dict)

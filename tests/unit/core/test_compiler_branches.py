@@ -25,9 +25,9 @@ def test_candidate_collection_dedup_and_star_rules(monkeypatch):
     # - r1 has actions ["read", "*"] -> appears in by_action["read"] and in star_rules
     # - r2 has action ["read"] -> only in by_action["read"]
     # - r3 has action ["*"] -> only in star_rules
-    r1 = {"id": "r1", "actions": ["read", "*"], "resource": {}}
-    r2 = {"id": "r2", "actions": ["read"], "resource": {}}
-    r3 = {"id": "r3", "actions": ["*"], "resource": {}}
+    r1 = {"id": "r1", "effect": "permit", "actions": ["read", "*"], "resource": {}}
+    r2 = {"id": "r2", "effect": "permit", "actions": ["read"], "resource": {}}
+    r3 = {"id": "r3", "effect": "permit", "actions": ["*"], "resource": {}}
 
     policy = {"algorithm": "permit-overrides", "rules": [r1, r2, r3]}
 
@@ -62,7 +62,7 @@ def test_by_action_loop_skips_duplicate_rule_and_hits_false_branch(monkeypatch):
     from rbacx.core import compiler as comp
 
     # Same rule object appears twice in policy.rules -> by_action["read"] has duplicates
-    r1 = {"id": "r1", "actions": ["read"], "resource": {}}
+    r1 = {"id": "r1", "effect": "permit", "actions": ["read"], "resource": {}}
     policy = {"algorithm": "permit-overrides", "rules": [r1, r1]}  # duplicate SAME object
 
     captured = {}

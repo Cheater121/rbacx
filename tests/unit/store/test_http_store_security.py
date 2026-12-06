@@ -139,8 +139,8 @@ class TestSsrfGuard:
         assert src.url == "http://localhost/p.json"
 
     def test_private_ip_allowed_when_guard_disabled(self) -> None:
-        """Default behaviour: no SSRF guard — private IPs are permitted."""
-        src = HTTPPolicySource("http://127.0.0.1/p.json")
+        """Explicit legacy opt-out allows trusted private IP policy sources."""
+        src = HTTPPolicySource("http://127.0.0.1/p.json", block_private_ips=False)
         assert src.url == "http://127.0.0.1/p.json"
 
     def test_error_message_includes_host(self) -> None:
@@ -187,7 +187,7 @@ class TestSecurityParamStorage:
 
 
 class TestSecurityParamsForwardedToRequests:
-    """verify, timeout, allow_redirects must be passed as kwargs to requests.get."""
+    """Legacy requests transport preserves configured options with explicit opt-out."""
 
     def _install_capture(self, monkeypatch) -> dict:
         """Install a fake requests module that captures kwargs passed to get()."""
@@ -212,25 +212,31 @@ class TestSecurityParamsForwardedToRequests:
 
     def test_verify_ssl_true_forwarded(self, monkeypatch) -> None:
         captured = self._install_capture(monkeypatch)
-        src = HTTPPolicySource("http://example.com/p.json", verify_ssl=True)
+        src = HTTPPolicySource(
+            "http://example.com/p.json", verify_ssl=True, block_private_ips=False
+        )
         src.load()
         assert captured.get("verify") is True
 
     def test_verify_ssl_false_forwarded(self, monkeypatch) -> None:
         captured = self._install_capture(monkeypatch)
-        src = HTTPPolicySource("http://example.com/p.json", verify_ssl=False)
+        src = HTTPPolicySource(
+            "http://example.com/p.json", verify_ssl=False, block_private_ips=False
+        )
         src.load()
         assert captured.get("verify") is False
 
     def test_custom_timeout_forwarded(self, monkeypatch) -> None:
         captured = self._install_capture(monkeypatch)
-        src = HTTPPolicySource("http://example.com/p.json", timeout=42.0)
+        src = HTTPPolicySource("http://example.com/p.json", timeout=42.0, block_private_ips=False)
         src.load()
         assert captured.get("timeout") == 42.0
 
     def test_allow_redirects_false_forwarded(self, monkeypatch) -> None:
         captured = self._install_capture(monkeypatch)
-        src = HTTPPolicySource("http://example.com/p.json", allow_redirects=False)
+        src = HTTPPolicySource(
+            "http://example.com/p.json", allow_redirects=False, block_private_ips=False
+        )
         src.load()
         assert captured.get("allow_redirects") is False
 
@@ -241,6 +247,7 @@ class TestSecurityParamsForwardedToRequests:
             verify_ssl=False,
             timeout=15.0,
             allow_redirects=False,
+            block_private_ips=False,
         )
         src.load()
         assert captured["verify"] is False

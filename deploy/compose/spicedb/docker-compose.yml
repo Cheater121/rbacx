@@ -10,8 +10,8 @@ services:
       --http-addr :8443
       --log-level debug
     ports:
-      - "50051:50051"
-      - "8443:8443"
+      - "127.0.0.1:50051:50051"
+      - "127.0.0.1:8443:8443"
     restart: unless-stopped
 
   zed-import:

@@ -125,7 +125,7 @@ def test_decide_first_deny_triggers_deny_overrides_and_break(monkeypatch):
     assert out["rule_id"] == "r1"
     assert out["last_rule_id"] == "r1"
     assert out["policy_id"] == "p1"
-    assert out["obligations"] == ["o1"]
+    assert out["obligations"] == []  # deny cannot carry executable obligations
 
 
 # --- 74 and 116: decision is neither 'deny' nor 'permit' -> 'else: continue' then final no_match ---
@@ -194,7 +194,7 @@ def test_deny_overrides_breaks_on_first_deny(monkeypatch):
         "rule_id": "r1",
         "last_rule_id": "r1",
         "policy_id": "p1",
-        "obligations": ["o1"],
+        "obligations": [],
         "trace": None,
     }
 

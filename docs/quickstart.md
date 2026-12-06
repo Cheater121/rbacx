@@ -2,9 +2,11 @@
 
 This page shows how to install RBACX and its optional extras.
 
-RBACX keeps the **core lightweight** and avoids pulling heavy dependencies by default.
+RBACX keeps most integrations optional; its core requires `jsonschema`
+for policy validation.
 This helps keep it framework‑agnostic and reduces conflicts in real projects.
-If you need integrations or helpers, install **extras** selectively.
+If you need integrations or helpers, install **extras** selectively. For
+upgrades from 1.x, read the [2.0 migration guide](migration_1_to_2.md).
 
 ## Install
 
@@ -113,28 +115,39 @@ Need more? See the full docs site for adapters, middleware, metrics, and advance
 
 ```python
 from rbacx.core.engine import Guard
-from rbacx.rebac.local import LocalRelationshipChecker, InMemoryRelationshipStore, This
+from rbacx.rebac.local import (
+    LocalRelationshipChecker, InMemoryRelationshipStore, This, ComputedUserset
+)
 
 # 1) Build a tiny graph in memory
 store = InMemoryRelationshipStore()
-store.add("document:doc1", "owner", "user:alice")
+store.add("user:alice", "owner", "document:doc1")
 # define inheritance / computed usersets in the checker
 checker = LocalRelationshipChecker(
     store,
     rules={
-        "document": {"viewer": [This(),], "owner": [This()]}
+        "document": {"viewer": [This(), ComputedUserset("owner")], "owner": [This()]}
     },
 )
 
 # 2) Policy uses the 'rel' condition
 policy = {
     "id": "rebac-local-demo",
-    "alg": "deny-overrides",
+    "algorithm": "deny-overrides",
     "rules": [
-        {"id": "can-read", "when": {"rel": "viewer"}, "effect": "permit",
-         "actions": ["document.read"], "resources": [{"type": "document"}]}
+        {"id": "can-read", "condition": {"rel": "viewer"}, "effect": "permit",
+         "actions": ["document.read"], "resource": {"type": "document"}}
     ],
 }
 
 guard = Guard(policy, relationship_checker=checker)
+```
+
+```python
+from rbacx import Action, Resource, Subject
+
+result = guard.evaluate_sync(
+    Subject(id="alice"), Action("document.read"), Resource(type="document", id="doc1")
+)
+assert result.allowed
 ```
